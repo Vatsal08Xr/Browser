@@ -241,6 +241,10 @@ void Tab::EnsureWebView(
                                         return S_OK;
                                     } else if (msg == L"adblock:on") Settings::SetAdBlockEnabled(true);
                                     else if (msg == L"adblock:off") Settings::SetAdBlockEnabled(false);
+                                    else if (msg == L"startup:newtab") Settings::SetStartupMode(Settings::StartupMode::NewTab);
+                                    else if (msg == L"startup:continue") Settings::SetStartupMode(Settings::StartupMode::ContinueSession);
+                                    else if (msg == L"startup:url") Settings::SetStartupMode(Settings::StartupMode::SpecificUrl);
+                                    else if (msg.rfind(L"startupUrl:", 0) == 0) Settings::SetStartupUrl(msg.substr(11));
                                     else if (msg.rfind(L"remove-bookmark:", 0) == 0) {
                                         Storage::RemoveBookmark(msg.substr(16));
                                         return S_OK;

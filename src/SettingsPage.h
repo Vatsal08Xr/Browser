@@ -18,6 +18,10 @@ inline std::wstring GetHtml(bool dark) {
     const wchar_t* selBin = (eng == Settings::SearchEngine::Bing) ? L"selected" : L"";
     const wchar_t* chkDark = Settings::IsDarkMode() ? L"checked" : L"";
     const wchar_t* chkAd = Settings::IsAdBlockEnabled() ? L"checked" : L"";
+    auto sm = Settings::GetStartupMode();
+    const wchar_t* stNew = (sm == Settings::StartupMode::NewTab) ? L"checked" : L"";
+    const wchar_t* stCont = (sm == Settings::StartupMode::ContinueSession) ? L"checked" : L"";
+    const wchar_t* stUrl = (sm == Settings::StartupMode::SpecificUrl) ? L"checked" : L"";
 
     std::wstring html = L"<!DOCTYPE html><html><head><meta charset='utf-8'>"
         L"<title>Settings</title><style>"
@@ -53,6 +57,16 @@ inline std::wstring GetHtml(bool dark) {
         L"<div class='group'><div class='row'>"
         L"<div><div class='label'>Ad &amp; Tracker Blocker</div><div class='sub'>Block known ad networks at the network level</div></div>"
         L"<input type='checkbox' "; html += chkAd; html += L" onchange=\"post(this.checked?'adblock:on':'adblock:off')\">"
+        L"</div></div>"
+        L"<div class='group'>"
+        L"<div class='label' style='margin-bottom:10px;'>On Startup</div>"
+        L"<div style='display:flex;flex-direction:column;gap:8px;font-size:13.5px;'>"
+        L"<label style='display:flex;align-items:center;gap:8px;cursor:pointer;'><input type='radio' name='st' "; html += stNew; html += L" onchange=\"post('startup:newtab')\"> Open the New Tab page</label>"
+        L"<label style='display:flex;align-items:center;gap:8px;cursor:pointer;'><input type='radio' name='st' "; html += stCont; html += L" onchange=\"post('startup:continue')\"> Continue where you left off</label>"
+        L"<label style='display:flex;align-items:center;gap:8px;cursor:pointer;'><input type='radio' name='st' "; html += stUrl; html += L" onchange=\"post('startup:url')\"> Open a specific page</label>"
+        L"<input type='text' value='"; html += Settings::GetStartupUrl(); html += L"' placeholder='https://example.com' "
+        L"style='margin-left:22px;padding:7px 10px;border-radius:6px;border:1px solid "; html += border; html += L";background:"; html += bg; html += L";color:"; html += fg; html += L";outline:none;' "
+        L"onchange=\"post('startupUrl:'+this.value)\">"
         L"</div></div>"
         L"<div id='st' class='status'>Saved</div>"
         L"<script>function post(m){window.chrome.webview.postMessage(m);var s=document.getElementById('st');s.style.opacity=1;setTimeout(()=>s.style.opacity=0,1500);}</script>"

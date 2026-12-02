@@ -9,6 +9,7 @@
 #include <dwmapi.h>
 #include <shlobj.h>
 #include <algorithm>
+#include <unordered_set>
 
 namespace {
 constexpr wchar_t kWindowClass[] = L"SearchBrowserWindow";
@@ -102,6 +103,13 @@ LRESULT CALLBACK BrowserWindow::OmniboxProc(
         }
     }
     if (msg == WM_KEYDOWN) {
+        if (wParam == VK_ESCAPE && self) {
+            self->autocompleteItems_.clear();
+            self->autocompleteIndex_ = -1;
+            if (!self->tabs_.empty()) self->tabs_[self->activeTabIndex_]->FocusWebView();
+            InvalidateRect(self->hwnd_, nullptr, FALSE);
+            return 0;
+        }
         bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
         if (ctrl) {
             switch (wParam) {
@@ -308,17 +316,24 @@ void BrowserWindow::OnCreate() {
 
     InitWebViewEnvironment();
 
-    Session::State saved;
-    if (Session::Load(saved) && !saved.tabs.empty()) {
-        for (const auto& t : saved.tabs) {
-            auto tab = std::make_unique<Tab>(nextTabId_++, t.url);
-            if (!t.title.empty()) tab->SetTitle(t.title);
-            tab->SetPinned(t.pinned);
-            tabs_.push_back(std::move(tab));
+    auto mode = Settings::GetStartupMode();
+    if (mode == Settings::StartupMode::ContinueSession) {
+        Session::State saved;
+        if (Session::Load(saved) && !saved.tabs.empty()) {
+            for (const auto& t : saved.tabs) {
+                auto tab = std::make_unique<Tab>(nextTabId_++, t.url);
+                if (!t.title.empty()) tab->SetTitle(t.title);
+                tab->SetPinned(t.pinned);
+                tabs_.push_back(std::move(tab));
+            }
+            SwitchToTab(saved.activeIndex);
+        } else {
+            CreateTab(L"about:blank", true);
         }
-        SwitchToTab(saved.activeIndex);
+    } else if (mode == Settings::StartupMode::SpecificUrl && !Settings::GetStartupUrl().empty()) {
+        CreateTab(Settings::GetStartupUrl(), true);
     } else {
-        CreateTab(L"https://duckduckgo.com", true);
+        CreateTab(L"about:blank", true);
     }
 }
 
@@ -628,12 +643,13 @@ void BrowserWindow::UpdateAutocomplete() {
         return u.find(q) != std::wstring::npos || t.find(q) != std::wstring::npos;
     };
 
+    std::unordered_set<std::wstring> seen;
     for (const auto& b : Storage::GetBookmarks()) {
-        if (match(b)) autocompleteItems_.push_back(b);
+        if (match(b) && seen.insert(b.url).second) autocompleteItems_.push_back(b);
         if (autocompleteItems_.size() >= 5) return;
     }
     for (const auto& h : Storage::GetHistory()) {
-        if (match(h)) autocompleteItems_.push_back(h);
+        if (match(h) && seen.insert(h.url).second) autocompleteItems_.push_back(h);
         if (autocompleteItems_.size() >= 5) return;
     }
 }

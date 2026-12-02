@@ -167,7 +167,7 @@ bool SaveHistory() { return SaveList(L"history.json", g_history); }
 
 void AddHistory(const std::wstring& url, const std::wstring& title) {
     if (!IsBookmarkableUrl(url)) return;
-    if (!g_history.empty() && g_history.front().url == url) return;
+    std::erase_if(g_history, [&](const Entry& e) { return e.url == url; });
     g_history.insert(g_history.begin(), {url, title.empty() ? url : title, static_cast<long long>(std::time(nullptr))});
     if (g_history.size() > 50) g_history.resize(50);
     SaveHistory();

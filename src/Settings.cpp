@@ -11,6 +11,8 @@ namespace {
 SearchEngine g_engine = SearchEngine::DuckDuckGo;
 bool g_darkMode = true;
 bool g_adBlockEnabled = true;
+StartupMode g_startupMode = StartupMode::NewTab;
+std::wstring g_startupUrl = L"https://duckduckgo.com";
 
 std::string WideToUtf8(const std::wstring& w) {
     if (w.empty()) return "";
@@ -61,12 +63,18 @@ void SetDarkMode(bool dark) { g_darkMode = dark; }
 bool IsAdBlockEnabled() { return g_adBlockEnabled; }
 void SetAdBlockEnabled(bool enabled) { g_adBlockEnabled = enabled; }
 
+StartupMode GetStartupMode() { return g_startupMode; }
+void SetStartupMode(StartupMode mode) { g_startupMode = mode; }
+const std::wstring& GetStartupUrl() { return g_startupUrl; }
+void SetStartupUrl(const std::wstring& url) { g_startupUrl = url; }
+
 void Load() {
     std::ifstream file(WideToUtf8(GetSettingsFilePath()), std::ios::binary);
     if (!file.is_open()) {
         g_engine = SearchEngine::DuckDuckGo;
         g_darkMode = true;
         g_adBlockEnabled = true;
+        g_startupMode = StartupMode::NewTab;
         return;
     }
     std::ostringstream ss;
@@ -81,26 +89,44 @@ void Load() {
         g_engine = SearchEngine::DuckDuckGo;
     }
 
-    if (json.find("\"darkMode\": false") != std::string::npos) {
-        g_darkMode = false;
+    g_darkMode = (json.find("\"darkMode\": false") == std::string::npos);
+    g_adBlockEnabled = (json.find("\"adBlock\": false") == std::string::npos);
+
+    if (json.find("\"startupMode\": \"continue\"") != std::string::npos) {
+        g_startupMode = StartupMode::ContinueSession;
+    } else if (json.find("\"startupMode\": \"url\"") != std::string::npos) {
+        g_startupMode = StartupMode::SpecificUrl;
     } else {
-        g_darkMode = true;
+        g_startupMode = StartupMode::NewTab;
     }
 
-    if (json.find("\"adBlock\": false") != std::string::npos) {
-        g_adBlockEnabled = false;
-    } else {
-        g_adBlockEnabled = true;
+    size_t uPos = json.find("\"startupUrl\"");
+    if (uPos != std::string::npos) {
+        size_t q1 = json.find('"', json.find(':', uPos) + 1);
+        size_t q2 = (q1 != std::string::npos) ? json.find('"', q1 + 1) : std::string::npos;
+        if (q1 != std::string::npos && q2 != std::string::npos) {
+            std::string u8 = json.substr(q1 + 1, q2 - q1 - 1);
+            int len = MultiByteToWideChar(CP_UTF8, 0, u8.c_str(), -1, nullptr, 0);
+            if (len > 1) {
+                std::wstring w(len - 1, L'\0');
+                MultiByteToWideChar(CP_UTF8, 0, u8.c_str(), -1, w.data(), len);
+                g_startupUrl = w;
+            }
+        }
     }
 }
 
 bool Save() {
     std::ofstream file(WideToUtf8(GetSettingsFilePath()), std::ios::binary | std::ios::trunc);
     if (!file.is_open()) return false;
+    const char* modeStr = (g_startupMode == StartupMode::ContinueSession) ? "continue"
+                        : (g_startupMode == StartupMode::SpecificUrl) ? "url" : "newtab";
     file << "{\n"
          << "  \"searchEngine\": \"" << WideToUtf8(GetSearchEngineName()) << "\",\n"
          << "  \"darkMode\": " << (g_darkMode ? "true" : "false") << ",\n"
-         << "  \"adBlock\": " << (g_adBlockEnabled ? "true" : "false") << "\n"
+         << "  \"adBlock\": " << (g_adBlockEnabled ? "true" : "false") << ",\n"
+         << "  \"startupMode\": \"" << modeStr << "\",\n"
+         << "  \"startupUrl\": \"" << WideToUtf8(g_startupUrl) << "\"\n"
          << "}\n";
     return true;
 }
