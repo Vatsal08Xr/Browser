@@ -1,0 +1,1 @@
+ "_deps/webview2-src/build/native/x64/WebView2Loader.dll.lib" -luser32 -lgdi32 -lcomctl32 -ldwmapi -luxtheme -lole32 -loleaut32 -lshlwapi -lshell32 -ladvapi32 -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32 

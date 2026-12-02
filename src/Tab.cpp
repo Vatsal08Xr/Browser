@@ -1,6 +1,6 @@
 #include "Tab.h"
+#include "ComCallback.h"
 
-using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
 
 Tab::Tab(uint64_t id, const std::wstring& url)
@@ -18,15 +18,16 @@ void Tab::EnsureWebView(
     HWND parentHwnd,
     ICoreWebView2Environment* env,
     const RECT& bounds,
-    std::function<void(Tab*)> onStateChanged
+    std::function<void(Tab*)> onStateChanged,
+    std::function<bool(UINT vk, bool ctrl, bool alt)> onAccelerator
 ) {
     if (controller_ || isInitializing_ || !env) return;
     isInitializing_ = true;
 
     env->CreateCoreWebView2Controller(
         parentHwnd,
-        Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
-            [this, bounds, onStateChanged](HRESULT result, ICoreWebView2Controller* controller) -> HRESULT {
+        MakeCallback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
+            [this, bounds, onStateChanged, onAccelerator](HRESULT result, ICoreWebView2Controller* controller) -> HRESULT {
                 isInitializing_ = false;
                 if (FAILED(result) || !controller) return result;
 
@@ -34,6 +35,31 @@ void Tab::EnsureWebView(
                 controller_->get_CoreWebView2(&webview_);
                 controller_->put_Bounds(bounds);
                 controller_->put_IsVisible(isVisible_ ? TRUE : FALSE);
+
+                if (onAccelerator) {
+                    EventRegistrationToken accelToken;
+                    controller_->add_AcceleratorKeyPressed(
+                        MakeCallback<ICoreWebView2AcceleratorKeyPressedEventHandler>(
+                            [onAccelerator](ICoreWebView2Controller*, ICoreWebView2AcceleratorKeyPressedEventArgs* args) -> HRESULT {
+                                COREWEBVIEW2_KEY_EVENT_KIND kind;
+                                if (FAILED(args->get_KeyEventKind(&kind))) return S_OK;
+                                if (kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN &&
+                                    kind != COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN) {
+                                    return S_OK;
+                                }
+                                UINT vk = 0;
+                                if (FAILED(args->get_VirtualKey(&vk))) return S_OK;
+                                bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+                                bool alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
+                                if (onAccelerator(vk, ctrl, alt)) {
+                                    args->put_Handled(TRUE);
+                                }
+                                return S_OK;
+                            }
+                        ).Get(),
+                        &accelToken
+                    );
+                }
 
                 if (webview_) {
                     ComPtr<ICoreWebView2Settings> settings;
@@ -44,7 +70,7 @@ void Tab::EnsureWebView(
 
                     EventRegistrationToken token;
                     webview_->add_DocumentTitleChanged(
-                        Callback<ICoreWebView2DocumentTitleChangedEventHandler>(
+                        MakeCallback<ICoreWebView2DocumentTitleChangedEventHandler>(
                             [this, onStateChanged](ICoreWebView2* sender, IUnknown*) -> HRESULT {
                                 LPWSTR rawTitle = nullptr;
                                 if (SUCCEEDED(sender->get_DocumentTitle(&rawTitle)) && rawTitle) {
@@ -59,7 +85,7 @@ void Tab::EnsureWebView(
                     );
 
                     webview_->add_NavigationStarting(
-                        Callback<ICoreWebView2NavigationStartingEventHandler>(
+                        MakeCallback<ICoreWebView2NavigationStartingEventHandler>(
                             [this, onStateChanged](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
                                 isLoading_ = true;
                                 LPWSTR uri = nullptr;
@@ -75,7 +101,7 @@ void Tab::EnsureWebView(
                     );
 
                     webview_->add_NavigationCompleted(
-                        Callback<ICoreWebView2NavigationCompletedEventHandler>(
+                        MakeCallback<ICoreWebView2NavigationCompletedEventHandler>(
                             [this, onStateChanged](ICoreWebView2* sender, ICoreWebView2NavigationCompletedEventArgs*) -> HRESULT {
                                 isLoading_ = false;
                                 LPWSTR uri = nullptr;

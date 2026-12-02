@@ -23,6 +23,7 @@ add_executable(Search WIN32
     src/BrowserWindow.cpp
     src/Tab.cpp
     src/Omnibox.cpp
+    src/Session.cpp
     resources/app.manifest
 )
 
@@ -37,10 +38,26 @@ else()
     set(WEBVIEW2_ARCH "x86")
 endif()
 
+if(MINGW)
+    target_link_libraries(Search PRIVATE
+        ${webview2_SOURCE_DIR}/build/native/${WEBVIEW2_ARCH}/WebView2Loader.dll.lib
+    )
+    target_link_options(Search PRIVATE -municode -static -static-libgcc -static-libstdc++)
+    add_custom_command(TARGET Search POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${webview2_SOURCE_DIR}/build/native/${WEBVIEW2_ARCH}/WebView2Loader.dll"
+        "$<TARGET_FILE_DIR:Search>/WebView2Loader.dll"
+    )
+else()
+    target_link_libraries(Search PRIVATE
+        ${webview2_SOURCE_DIR}/build/native/${WEBVIEW2_ARCH}/WebView2LoaderStatic.lib
+    )
+endif()
+
 target_link_libraries(Search PRIVATE
-    ${webview2_SOURCE_DIR}/build/native/${WEBVIEW2_ARCH}/WebView2LoaderStatic.lib
     user32
     gdi32
+    comctl32
     dwmapi
     uxtheme
     ole32

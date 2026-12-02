@@ -5,6 +5,7 @@
 #include <WebView2.h>
 #include <memory>
 #include <vector>
+#include <cstdint>
 #include "Tab.h"
 
 class BrowserWindow {
@@ -15,6 +16,7 @@ public:
     bool Create(HINSTANCE hInstance, int nCmdShow);
     HWND Hwnd() const { return hwnd_; }
     bool HandleAccelerator(MSG* msg);
+    bool HandleShortcut(UINT vk, bool ctrl, bool alt);
 
 private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -36,6 +38,7 @@ private:
     void FocusOmnibox();
     void UpdateOmniboxText();
     void ApplyTheme();
+    void SaveSession();
 
     RECT GetWebViewBounds() const;
     int TabIndexAt(int x, int y) const;

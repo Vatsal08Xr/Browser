@@ -5,6 +5,7 @@
 #include <WebView2.h>
 #include <string>
 #include <functional>
+#include <cstdint>
 
 class Tab {
 public:
@@ -25,7 +26,8 @@ public:
         HWND parentHwnd,
         ICoreWebView2Environment* env,
         const RECT& bounds,
-        std::function<void(Tab*)> onStateChanged
+        std::function<void(Tab*)> onStateChanged,
+        std::function<bool(UINT vk, bool ctrl, bool alt)> onAccelerator = nullptr
     );
 
     void SetBounds(const RECT& bounds);

@@ -1,4 +1,5 @@
 #include "Omnibox.h"
+#include <windows.h>
 #include <algorithm>
 #include <cctype>
 #include <sstream>

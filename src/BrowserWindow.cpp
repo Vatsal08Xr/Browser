@@ -1,13 +1,11 @@
 #include "BrowserWindow.h"
+#include "ComCallback.h"
 #include "Design.h"
 #include "Omnibox.h"
+#include "Session.h"
 #include <commctrl.h>
 #include <dwmapi.h>
 #include <shlobj.h>
-
-#pragma comment(lib, "comctl32.lib")
-
-using Microsoft::WRL::Callback;
 
 namespace {
 constexpr wchar_t kWindowClass[] = L"SearchBrowserWindow";
@@ -122,6 +120,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             InvalidateRect(hwnd_, nullptr, TRUE);
             return 0;
         case WM_DESTROY:
+            SaveSession();
             if (uiFont_) DeleteObject(uiFont_);
             if (omniboxBrush_) DeleteObject(omniboxBrush_);
             PostQuitMessage(0);
@@ -149,7 +148,18 @@ void BrowserWindow::OnCreate() {
     SetWindowSubclass(omnibox_, OmniboxProc, 1, reinterpret_cast<DWORD_PTR>(this));
 
     InitWebViewEnvironment();
-    CreateTab(L"https://duckduckgo.com", true);
+
+    Session::State saved;
+    if (Session::Load(saved) && !saved.tabs.empty()) {
+        for (const auto& t : saved.tabs) {
+            auto tab = std::make_unique<Tab>(nextTabId_++, t.url);
+            if (!t.title.empty()) tab->SetTitle(t.title);
+            tabs_.push_back(std::move(tab));
+        }
+        SwitchToTab(saved.activeIndex);
+    } else {
+        CreateTab(L"https://duckduckgo.com", true);
+    }
 }
 
 void BrowserWindow::InitWebViewEnvironment() {
@@ -161,7 +171,7 @@ void BrowserWindow::InitWebViewEnvironment() {
         nullptr,
         userDataFolder.c_str(),
         nullptr,
-        Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
+        MakeCallback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
             [this](HRESULT result, ICoreWebView2Environment* env) -> HRESULT {
                 if (FAILED(result) || !env) return result;
                 webViewEnv_ = env;
@@ -173,6 +183,9 @@ void BrowserWindow::InitWebViewEnvironment() {
                                 UpdateOmniboxText();
                             }
                             InvalidateRect(hwnd_, nullptr, FALSE);
+                        },
+                        [this](UINT vk, bool ctrl, bool alt) {
+                            return HandleShortcut(vk, ctrl, alt);
                         }
                     );
                 }
@@ -221,6 +234,9 @@ void BrowserWindow::SwitchToTab(size_t index) {
                     UpdateOmniboxText();
                 }
                 InvalidateRect(hwnd_, nullptr, FALSE);
+            },
+            [this](UINT vk, bool ctrl, bool alt) {
+                return HandleShortcut(vk, ctrl, alt);
             }
         );
     }
@@ -371,13 +387,25 @@ void BrowserWindow::OnMouseMove(int x, int y) {
 
 void BrowserWindow::OnCommand(WORD) {}
 
+void BrowserWindow::SaveSession() {
+    Session::State state;
+    state.activeIndex = activeTabIndex_;
+    for (const auto& tab : tabs_) {
+        state.tabs.push_back({tab->Url(), tab->Title()});
+    }
+    Session::Save(state);
+}
+
 bool BrowserWindow::HandleAccelerator(MSG* msg) {
-    if (msg->message != WM_KEYDOWN) return false;
+    if (msg->message != WM_KEYDOWN && msg->message != WM_SYSKEYDOWN) return false;
     bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
     bool alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
+    return HandleShortcut(static_cast<UINT>(msg->wParam), ctrl, alt);
+}
 
+bool BrowserWindow::HandleShortcut(UINT vk, bool ctrl, bool alt) {
     if (ctrl && !alt) {
-        switch (msg->wParam) {
+        switch (vk) {
             case 'L':
                 FocusOmnibox();
                 return true;
@@ -395,8 +423,8 @@ bool BrowserWindow::HandleAccelerator(MSG* msg) {
                 ToggleSidebar();
                 return true;
             default:
-                if (msg->wParam >= '1' && msg->wParam <= '9') {
-                    size_t idx = static_cast<size_t>(msg->wParam - '1');
+                if (vk >= '1' && vk <= '9') {
+                    size_t idx = static_cast<size_t>(vk - '1');
                     if (idx < tabs_.size()) SwitchToTab(idx);
                     return true;
                 }
@@ -405,11 +433,11 @@ bool BrowserWindow::HandleAccelerator(MSG* msg) {
     }
 
     if (alt && !ctrl && !tabs_.empty()) {
-        if (msg->wParam == VK_LEFT) {
+        if (vk == VK_LEFT) {
             tabs_[activeTabIndex_]->GoBack();
             return true;
         }
-        if (msg->wParam == VK_RIGHT) {
+        if (vk == VK_RIGHT) {
             tabs_[activeTabIndex_]->GoForward();
             return true;
         }

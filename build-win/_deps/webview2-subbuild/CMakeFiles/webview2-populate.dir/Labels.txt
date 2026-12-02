@@ -1,0 +1,14 @@
+# Target labels
+ webview2-populate
+# Source files and their labels
+/Users/kohaku/Documents/S_copy/build-win/_deps/webview2-subbuild/CMakeFiles/webview2-populate
+/Users/kohaku/Documents/S_copy/build-win/_deps/webview2-subbuild/CMakeFiles/webview2-populate.rule
+/Users/kohaku/Documents/S_copy/build-win/_deps/webview2-subbuild/CMakeFiles/webview2-populate-complete.rule
+/Users/kohaku/Documents/S_copy/build-win/_deps/webview2-subbuild/webview2-populate-prefix/src/webview2-populate-stamp/webview2-populate-build.rule
+/Users/kohaku/Documents/S_copy/build-win/_deps/webview2-subbuild/webview2-populate-prefix/src/webview2-populate-stamp/webview2-populate-configure.rule
+/Users/kohaku/Documents/S_copy/build-win/_deps/webview2-subbuild/webview2-populate-prefix/src/webview2-populate-stamp/webview2-populate-download.rule
+/Users/kohaku/Documents/S_copy/build-win/_deps/webview2-subbuild/webview2-populate-prefix/src/webview2-populate-stamp/webview2-populate-install.rule
+/Users/kohaku/Documents/S_copy/build-win/_deps/webview2-subbuild/webview2-populate-prefix/src/webview2-populate-stamp/webview2-populate-mkdir.rule
+/Users/kohaku/Documents/S_copy/build-win/_deps/webview2-subbuild/webview2-populate-prefix/src/webview2-populate-stamp/webview2-populate-patch.rule
+/Users/kohaku/Documents/S_copy/build-win/_deps/webview2-subbuild/webview2-populate-prefix/src/webview2-populate-stamp/webview2-populate-test.rule
+/Users/kohaku/Documents/S_copy/build-win/_deps/webview2-subbuild/webview2-populate-prefix/src/webview2-populate-stamp/webview2-populate-update.rule
