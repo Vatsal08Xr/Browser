@@ -12,8 +12,8 @@ constexpr wchar_t kWindowClass[] = L"SearchBrowserWindow";
 constexpr int kOmniboxId = 1001;
 constexpr int kSidebarPadding = 12;
 constexpr int kNavRowTop = 10;
-constexpr int kNavBtnSize = 34;
-constexpr int kNavBtnGap = 4;
+constexpr int kNavBtnSize = 32;
+constexpr int kNavBtnGap = 6;
 constexpr int kOmniboxTop = kNavRowTop + kNavBtnSize + 8;
 constexpr int kOmniboxHeight = 34;
 constexpr int kTabHeight = 34;
@@ -357,7 +357,7 @@ void BrowserWindow::InitDirect2D() {
             DWRITE_FONT_WEIGHT_MEDIUM,
             DWRITE_FONT_STYLE_NORMAL,
             DWRITE_FONT_STRETCH_NORMAL,
-            16.0f,
+            18.0f,
             L"en-us",
             iconFormat_.GetAddressOf()
         );
@@ -418,23 +418,28 @@ void BrowserWindow::OnPaint() {
             bool canFwd  = !tabs_.empty() && tabs_[activeTabIndex_]->CanGoForward();
             for (int b = 0; b < 4; ++b) {
                 bool enabled = (b == 0) ? canBack : (b == 1) ? canFwd : true;
-                float left = (b < 3)
+                float x = (b < 3)
                     ? static_cast<float>(kSidebarPadding + b * (kNavBtnSize + kNavBtnGap))
                     : static_cast<float>(sidebarWidth_ - kSidebarPadding - kNavBtnSize);
-                D2D1_ROUNDED_RECT btnRect = D2D1::RoundedRect(
-                    D2D1::RectF(left, static_cast<float>(kNavRowTop), left + kNavBtnSize, static_cast<float>(kNavRowTop + kNavBtnSize)),
-                    6.0f, 6.0f
-                );
+                float y = static_cast<float>(kNavRowTop);
+                D2D1_RECT_F buttonRect = D2D1::RectF(x, y, x + 32.0f, y + 32.0f);
+                D2D1_ROUNDED_RECT roundedRect = D2D1::RoundedRect(buttonRect, 4.0f, 4.0f);
                 if (enabled && pressedNavBtn_ == b) {
                     brush->SetColor(ToD2DColor(theme.border));
-                    renderTarget_->FillRoundedRectangle(btnRect, brush.Get());
+                    renderTarget_->FillRoundedRectangle(roundedRect, brush.Get());
+                    renderTarget_->DrawRoundedRectangle(roundedRect, brush.Get(), 1.0f);
                 } else if (enabled && hoveredNavBtn_ == b) {
                     brush->SetColor(ToD2DColor(theme.hoverTabBg));
-                    renderTarget_->FillRoundedRectangle(btnRect, brush.Get());
+                    renderTarget_->FillRoundedRectangle(roundedRect, brush.Get());
+                    brush->SetColor(ToD2DColor(theme.border));
+                    renderTarget_->DrawRoundedRectangle(roundedRect, brush.Get(), 1.0f);
                 }
                 if (iconFormat_) {
                     brush->SetColor(ToD2DColor(theme.textPrimary, enabled ? 0.9f : 0.30f));
-                    renderTarget_->DrawText(navIcons[b], 1, iconFormat_.Get(), btnRect.rect, brush.Get());
+                    renderTarget_->DrawText(
+                        navIcons[b], 1, iconFormat_.Get(), buttonRect, brush.Get(),
+                        D2D1_DRAW_TEXT_OPTIONS_CLIP
+                    );
                 }
             }
 
