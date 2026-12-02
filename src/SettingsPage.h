@@ -16,6 +16,8 @@ inline std::wstring GetHtml(bool dark) {
     const wchar_t* selDDG = (eng == Settings::SearchEngine::DuckDuckGo) ? L"selected" : L"";
     const wchar_t* selGoo = (eng == Settings::SearchEngine::Google) ? L"selected" : L"";
     const wchar_t* selBin = (eng == Settings::SearchEngine::Bing) ? L"selected" : L"";
+    const wchar_t* chkDark = Settings::IsDarkMode() ? L"checked" : L"";
+    const wchar_t* chkAd = Settings::IsAdBlockEnabled() ? L"checked" : L"";
 
     std::wstring html = L"<!DOCTYPE html><html><head><meta charset='utf-8'>"
         L"<title>Settings</title><style>"
@@ -23,22 +25,37 @@ inline std::wstring GetHtml(bool dark) {
         L"body{background:"; html += bg; html += L";color:"; html += fg;
         html += L";font-family:'Segoe UI Variable Text','Segoe UI',sans-serif;"
         L"padding:48px 24px;display:flex;justify-content:center;}"
-        L".card{width:100%;max-width:480px;}"
-        L"h1{font-size:24px;font-weight:600;margin-bottom:24px;}"
-        L"label{display:block;font-size:14px;color:"; html += muted; html += L";margin-bottom:8px;}"
-        L"select{width:100%;padding:10px 12px;font-size:14px;border-radius:8px;"
-        L"border:1px solid "; html += border; html += L";background:"; html += surface;
+        L".card{width:100%;max-width:520px;}"
+        L"h1{font-size:26px;font-weight:600;margin-bottom:28px;}"
+        L".group{background:"; html += surface; html += L";border:1px solid "; html += border;
+        html += L";border-radius:10px;padding:16px 18px;margin-bottom:14px;}"
+        L".row{display:flex;align-items:center;justify-content:space-between;gap:16px;}"
+        L".label{font-size:14px;font-weight:500;}"
+        L".sub{font-size:12px;color:"; html += muted; html += L";margin-top:2px;}"
+        L"select{padding:8px 12px;font-size:13.5px;border-radius:6px;"
+        L"border:1px solid "; html += border; html += L";background:"; html += bg;
         html += L";color:"; html += fg; html += L";outline:none;cursor:pointer;}"
+        L"input[type=checkbox]{width:18px;height:18px;accent-color:#3b82f6;cursor:pointer;}"
         L".status{margin-top:12px;font-size:13px;color:#3b82f6;opacity:0;transition:opacity .2s;}"
         L"</style></head><body><div class='card'>"
         L"<h1>Settings</h1>"
-        L"<label for='engine'>Default Search Engine</label>"
-        L"<select id='engine' onchange=\"window.chrome.webview.postMessage('engine:'+this.value);var s=document.getElementById('st');s.style.opacity=1;setTimeout(()=>s.style.opacity=0,1500);\">"
+        L"<div class='group'><div class='row'>"
+        L"<div><div class='label'>Search Engine</div><div class='sub'>Default engine for Omnibox &amp; New Tab</div></div>"
+        L"<select id='engine' onchange=\"post('engine:'+this.value)\">"
         L"<option value='duckduckgo' "; html += selDDG; html += L">DuckDuckGo</option>"
         L"<option value='google' "; html += selGoo; html += L">Google</option>"
         L"<option value='bing' "; html += selBin; html += L">Bing</option>"
-        L"</select>"
+        L"</select></div></div>"
+        L"<div class='group'><div class='row'>"
+        L"<div><div class='label'>Dark Mode</div><div class='sub'>Use dark theme for sidebar and pages</div></div>"
+        L"<input type='checkbox' "; html += chkDark; html += L" onchange=\"post(this.checked?'theme:dark':'theme:light');location.reload();\">"
+        L"</div></div>"
+        L"<div class='group'><div class='row'>"
+        L"<div><div class='label'>Ad &amp; Tracker Blocker</div><div class='sub'>Block known ad networks at the network level</div></div>"
+        L"<input type='checkbox' "; html += chkAd; html += L" onchange=\"post(this.checked?'adblock:on':'adblock:off')\">"
+        L"</div></div>"
         L"<div id='st' class='status'>Saved</div>"
+        L"<script>function post(m){window.chrome.webview.postMessage(m);var s=document.getElementById('st');s.style.opacity=1;setTimeout(()=>s.style.opacity=0,1500);}</script>"
         L"</div></body></html>";
     return html;
 }

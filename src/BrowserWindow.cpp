@@ -281,7 +281,7 @@ void BrowserWindow::InitWebViewEnvironment() {
                     tabs_[activeTabIndex_]->EnsureWebView(
                         hwnd_, webViewEnv_.Get(), GetWebViewBounds(),
                         [this](Tab* tab) {
-                            if (tab == tabs_[activeTabIndex_].get()) {
+                            if (!tabs_.empty() && tab == tabs_[activeTabIndex_].get() && !tab->IsLoading()) {
                                 UpdateOmniboxText();
                             }
                             InvalidateRect(hwnd_, nullptr, FALSE);
@@ -339,7 +339,7 @@ void BrowserWindow::SwitchToTab(size_t index) {
         active->EnsureWebView(
             hwnd_, webViewEnv_.Get(), GetWebViewBounds(),
             [this](Tab* tab) {
-                if (!tabs_.empty() && tab == tabs_[activeTabIndex_].get()) {
+                if (!tabs_.empty() && tab == tabs_[activeTabIndex_].get() && !tab->IsLoading()) {
                     UpdateOmniboxText();
                 }
                 InvalidateRect(hwnd_, nullptr, FALSE);

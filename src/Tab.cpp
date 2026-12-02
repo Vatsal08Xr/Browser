@@ -37,7 +37,7 @@ void Tab::EnsureWebView(
     env->CreateCoreWebView2Controller(
         parentHwnd,
         MakeCallback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
-            [this, env, bounds, onStateChanged, onAccelerator, onDownload](HRESULT result, ICoreWebView2Controller* controller) -> HRESULT {
+            [this, parentHwnd, env, bounds, onStateChanged, onAccelerator, onDownload](HRESULT result, ICoreWebView2Controller* controller) -> HRESULT {
                 isInitializing_ = false;
                 if (FAILED(result) || !controller) return result;
 
@@ -145,7 +145,7 @@ void Tab::EnsureWebView(
                                 if (FAILED(args->get_Request(&req)) || !req) return S_OK;
                                 LPWSTR uri = nullptr;
                                 if (SUCCEEDED(req->get_Uri(&uri)) && uri) {
-                                    if (AdBlock::IsBlockedUrl(uri)) {
+                                    if (Settings::IsAdBlockEnabled() && AdBlock::IsBlockedUrl(uri)) {
                                         ComPtr<ICoreWebView2WebResourceResponse> resp;
                                         if (SUCCEEDED(env->CreateWebResourceResponse(nullptr, 403, L"Blocked", L"", &resp)) && resp) {
                                             args->put_Response(resp.Get());
@@ -219,7 +219,7 @@ void Tab::EnsureWebView(
                     EventRegistrationToken msgToken;
                     webview_->add_WebMessageReceived(
                         MakeCallback<ICoreWebView2WebMessageReceivedEventHandler>(
-                            [](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
+                            [parentHwnd](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
                                 LPWSTR raw = nullptr;
                                 if (SUCCEEDED(args->TryGetWebMessageAsString(&raw)) && raw) {
                                     std::wstring msg(raw);
@@ -227,6 +227,14 @@ void Tab::EnsureWebView(
                                     if (msg == L"engine:google") Settings::SetSearchEngine(Settings::SearchEngine::Google);
                                     else if (msg == L"engine:bing") Settings::SetSearchEngine(Settings::SearchEngine::Bing);
                                     else if (msg == L"engine:duckduckgo") Settings::SetSearchEngine(Settings::SearchEngine::DuckDuckGo);
+                                    else if (msg == L"theme:dark") {
+                                        Settings::SetDarkMode(true);
+                                        PostMessageW(parentHwnd, WM_SETTINGCHANGE, 0, 0);
+                                    } else if (msg == L"theme:light") {
+                                        Settings::SetDarkMode(false);
+                                        PostMessageW(parentHwnd, WM_SETTINGCHANGE, 0, 0);
+                                    } else if (msg == L"adblock:on") Settings::SetAdBlockEnabled(true);
+                                    else if (msg == L"adblock:off") Settings::SetAdBlockEnabled(false);
                                     else if (msg.rfind(L"remove-bookmark:", 0) == 0) {
                                         Storage::RemoveBookmark(msg.substr(16));
                                         return S_OK;

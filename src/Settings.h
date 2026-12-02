@@ -15,6 +15,12 @@ void SetSearchEngine(SearchEngine engine);
 std::wstring GetSearchUrlPrefix();
 std::wstring GetSearchEngineName();
 
+bool IsDarkMode();
+void SetDarkMode(bool dark);
+
+bool IsAdBlockEnabled();
+void SetAdBlockEnabled(bool enabled);
+
 void Load();
 bool Save();
 
