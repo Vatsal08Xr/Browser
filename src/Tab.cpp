@@ -268,6 +268,9 @@ void Tab::EnsureWebView(
                                     else if (msg == L"open-default-apps") {
                                         ShellExecuteW(parentHwnd, L"open", L"ms-settings:defaultapps", nullptr, nullptr, SW_SHOWNORMAL);
                                         return S_OK;
+                                    } else if (msg == L"clear-history") {
+                                        Storage::ClearHistory();
+                                        return S_OK;
                                     }
                                     else if (msg.rfind(L"remove-bookmark:", 0) == 0) {
                                         Storage::RemoveBookmark(msg.substr(16));
