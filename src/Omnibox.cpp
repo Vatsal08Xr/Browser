@@ -1,4 +1,5 @@
 #include "Omnibox.h"
+#include "Settings.h"
 #include <windows.h>
 #include <algorithm>
 #include <cctype>
@@ -70,7 +71,7 @@ std::wstring ResolveInput(const std::wstring& rawInput) {
         return L"https://" + input;
     }
 
-    return L"https://duckduckgo.com/?q=" + UrlEncode(input);
+    return Settings::GetSearchUrlPrefix() + UrlEncode(input);
 }
 
 } // namespace Omnibox

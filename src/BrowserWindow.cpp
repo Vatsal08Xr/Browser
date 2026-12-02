@@ -3,6 +3,7 @@
 #include "Design.h"
 #include "Omnibox.h"
 #include "Session.h"
+#include "Settings.h"
 #include <commctrl.h>
 #include <dwmapi.h>
 #include <shlobj.h>
@@ -146,6 +147,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
 }
 
 void BrowserWindow::OnCreate() {
+    Settings::Load();
     InitDirect2D();
 
     uiFont_ = CreateFontW(
@@ -412,15 +414,15 @@ void BrowserWindow::OnPaint() {
                 brush.Get(), 1.0f
             );
 
-            // Minimal navigation buttons (Back, Forward, Reload) + New Tab (+)
-            const wchar_t* navIcons[4] = {L"←", L"→", L"↻", L"+"};
+            // Minimal navigation buttons (Back, Forward, Reload) + Settings (⚙) + New Tab (+)
+            const wchar_t* navIcons[5] = {L"←", L"→", L"↻", L"⚙", L"+"};
             bool canBack = !tabs_.empty() && tabs_[activeTabIndex_]->CanGoBack();
             bool canFwd  = !tabs_.empty() && tabs_[activeTabIndex_]->CanGoForward();
-            for (int b = 0; b < 4; ++b) {
+            for (int b = 0; b < 5; ++b) {
                 bool enabled = (b == 0) ? canBack : (b == 1) ? canFwd : true;
                 float x = (b < 3)
                     ? static_cast<float>(kSidebarPadding + b * (kNavBtnSize + kNavBtnGap))
-                    : static_cast<float>(sidebarWidth_ - kSidebarPadding - kNavBtnSize);
+                    : static_cast<float>(sidebarWidth_ - kSidebarPadding - (5 - b) * kNavBtnSize - (4 - b) * kNavBtnGap);
                 float y = static_cast<float>(kNavRowTop);
                 D2D1_RECT_F buttonRect = D2D1::RectF(x, y, x + 32.0f, y + 32.0f);
                 D2D1_ROUNDED_RECT roundedRect = D2D1::RoundedRect(buttonRect, 4.0f, 4.0f);
@@ -558,15 +560,18 @@ bool BrowserWindow::IsCloseButtonAt(int x, int, size_t) const {
 
 void BrowserWindow::OnLButtonDown(int x, int y) {
     if (sidebarVisible_ && y >= kNavRowTop && y <= kNavRowTop + kNavBtnSize) {
-        for (int b = 0; b < 4; ++b) {
-            int left = (b < 3) ? (kSidebarPadding + b * (kNavBtnSize + kNavBtnGap)) : (sidebarWidth_ - kSidebarPadding - kNavBtnSize);
+        for (int b = 0; b < 5; ++b) {
+            int left = (b < 3)
+                ? (kSidebarPadding + b * (kNavBtnSize + kNavBtnGap))
+                : (sidebarWidth_ - kSidebarPadding - (5 - b) * kNavBtnSize - (4 - b) * kNavBtnGap);
             if (x >= left && x <= left + kNavBtnSize) {
                 pressedNavBtn_ = b;
                 InvalidateRect(hwnd_, nullptr, FALSE);
                 if (b == 0 && !tabs_.empty() && tabs_[activeTabIndex_]->CanGoBack()) tabs_[activeTabIndex_]->GoBack();
                 else if (b == 1 && !tabs_.empty() && tabs_[activeTabIndex_]->CanGoForward()) tabs_[activeTabIndex_]->GoForward();
                 else if (b == 2 && !tabs_.empty()) tabs_[activeTabIndex_]->Reload();
-                else if (b == 3) {
+                else if (b == 3) CreateTab(L"search://settings", true);
+                else if (b == 4) {
                     CreateTab(L"about:blank", true);
                     FocusOmnibox();
                 }
@@ -633,8 +638,10 @@ void BrowserWindow::OnMouseMove(int x, int y) {
 
     int navBtn = -1;
     if (sidebarVisible_ && y >= kNavRowTop && y <= kNavRowTop + kNavBtnSize) {
-        for (int b = 0; b < 4; ++b) {
-            int left = (b < 3) ? (kSidebarPadding + b * (kNavBtnSize + kNavBtnGap)) : (sidebarWidth_ - kSidebarPadding - kNavBtnSize);
+        for (int b = 0; b < 5; ++b) {
+            int left = (b < 3)
+                ? (kSidebarPadding + b * (kNavBtnSize + kNavBtnGap))
+                : (sidebarWidth_ - kSidebarPadding - (5 - b) * kNavBtnSize - (4 - b) * kNavBtnGap);
             if (x >= left && x <= left + kNavBtnSize) {
                 navBtn = b;
                 break;

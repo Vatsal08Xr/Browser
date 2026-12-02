@@ -2,6 +2,7 @@
 
 #include <string>
 #include <windows.h>
+#include "Settings.h"
 
 namespace NewTabPage {
 
@@ -34,7 +35,7 @@ inline std::wstring GetHtml(bool dark) {
         L"</style></head><body>"
         L"<h1>"; html += greeting; html += L"</h1>"
         L"<form onsubmit=\"event.preventDefault();var q=document.getElementById('q').value.trim();"
-        L"if(q){location.href=(q.indexOf('.')>0&&q.indexOf(' ')<0)?(q.startsWith('http')?q:'https://'+q):'https://duckduckgo.com/?q='+encodeURIComponent(q);}\">"
+        L"if(q){location.href=(q.indexOf('.')>0&&q.indexOf(' ')<0)?(q.startsWith('http')?q:'https://'+q):'"; html += Settings::GetSearchUrlPrefix(); html += L"'+encodeURIComponent(q);}\">"
         L"<input id='q' type='text' placeholder='Search or enter address...' autofocus>"
         L"</form></body></html>";
     return html;

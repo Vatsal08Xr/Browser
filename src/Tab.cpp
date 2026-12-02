@@ -3,6 +3,8 @@
 #include "ComCallback.h"
 #include "Design.h"
 #include "NewTabPage.h"
+#include "Settings.h"
+#include "SettingsPage.h"
 #include <wincodec.h>
 
 using Microsoft::WRL::ComPtr;
@@ -200,7 +202,29 @@ void Tab::EnsureWebView(
                         nullptr
                     );
 
-                    if (!url_.empty() && url_ != L"about:blank") {
+                    // 4. Settings WebMessage handler
+                    EventRegistrationToken msgToken;
+                    webview_->add_WebMessageReceived(
+                        MakeCallback<ICoreWebView2WebMessageReceivedEventHandler>(
+                            [](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
+                                LPWSTR raw = nullptr;
+                                if (SUCCEEDED(args->TryGetWebMessageAsString(&raw)) && raw) {
+                                    std::wstring msg(raw);
+                                    CoTaskMemFree(raw);
+                                    if (msg == L"engine:google") Settings::SetSearchEngine(Settings::SearchEngine::Google);
+                                    else if (msg == L"engine:bing") Settings::SetSearchEngine(Settings::SearchEngine::Bing);
+                                    else if (msg == L"engine:duckduckgo") Settings::SetSearchEngine(Settings::SearchEngine::DuckDuckGo);
+                                    Settings::Save();
+                                }
+                                return S_OK;
+                            }
+                        ).Get(),
+                        &msgToken
+                    );
+
+                    if (url_ == L"search://settings") {
+                        webview_->NavigateToString(SettingsPage::GetHtml(Design::IsSystemDarkMode()).c_str());
+                    } else if (!url_.empty() && url_ != L"about:blank") {
                         webview_->Navigate(url_.c_str());
                     } else {
                         webview_->NavigateToString(NewTabPage::GetHtml(Design::IsSystemDarkMode()).c_str());
@@ -228,7 +252,9 @@ void Tab::Show(bool visible) {
 void Tab::Navigate(const std::wstring& url) {
     url_ = url;
     if (webview_) {
-        if (url.empty() || url == L"about:blank") {
+        if (url == L"search://settings") {
+            webview_->NavigateToString(SettingsPage::GetHtml(Design::IsSystemDarkMode()).c_str());
+        } else if (url.empty() || url == L"about:blank") {
             webview_->NavigateToString(NewTabPage::GetHtml(Design::IsSystemDarkMode()).c_str());
         } else {
             webview_->Navigate(url.c_str());

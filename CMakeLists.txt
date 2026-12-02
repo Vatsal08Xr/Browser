@@ -24,6 +24,7 @@ add_executable(Search WIN32
     src/Tab.cpp
     src/Omnibox.cpp
     src/Session.cpp
+    src/Settings.cpp
     resources/app.manifest
 )
 
