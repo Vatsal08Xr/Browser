@@ -554,7 +554,7 @@ void BrowserWindow::OnSize() {
     if (!tabs_.empty()) {
         tabs_[activeTabIndex_]->SetBounds(GetWebViewBounds());
     }
-    InvalidateRect(hwnd_, nullptr, FALSE);
+    InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
 D2D1_COLOR_F BrowserWindow::ToD2DColor(COLORREF c, float alpha) {

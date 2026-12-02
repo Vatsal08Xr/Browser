@@ -47,6 +47,7 @@ void Tab::EnsureWebView(
                 controller_->put_IsVisible(isVisible_ ? TRUE : FALSE);
                 UINT dpi = GetDpiForWindow(parentHwnd);
                 if (dpi > 0) SetRasterizationScale(static_cast<double>(dpi) / 96.0);
+                if (onStateChanged) onStateChanged(this);
 
                 if (onAccelerator) {
                     EventRegistrationToken accelToken;
