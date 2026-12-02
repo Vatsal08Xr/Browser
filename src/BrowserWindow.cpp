@@ -393,8 +393,9 @@ void BrowserWindow::InitWebViewEnvironment() {
                     tabs_[activeTabIndex_]->EnsureWebView(
                         hwnd_, webViewEnv_.Get(), GetWebViewBounds(),
                         [this](Tab* tab) {
-                            if (!tabs_.empty() && tab == tabs_[activeTabIndex_].get() && !tab->IsLoading()) {
-                                UpdateOmniboxText();
+                            if (!tabs_.empty() && tab == tabs_[activeTabIndex_].get()) {
+                                tab->SetBounds(GetWebViewBounds());
+                                if (!tab->IsLoading()) UpdateOmniboxText();
                             }
                             InvalidateRect(hwnd_, nullptr, FALSE);
                         },
@@ -553,6 +554,7 @@ void BrowserWindow::OnSize() {
     if (!tabs_.empty()) {
         tabs_[activeTabIndex_]->SetBounds(GetWebViewBounds());
     }
+    InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
 D2D1_COLOR_F BrowserWindow::ToD2DColor(COLORREF c, float alpha) {
