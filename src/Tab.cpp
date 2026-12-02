@@ -176,6 +176,7 @@ void Tab::EnsureWebView(
                         webview15->add_FaviconChanged(
                             MakeCallback<ICoreWebView2FaviconChangedEventHandler>(
                                 [this, webview15, onStateChanged](ICoreWebView2*, IUnknown*) -> HRESULT {
+                                    if (url_.rfind(L"search://", 0) == 0) return S_OK;
                                     webview15->GetFavicon(
                                         COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG,
                                         MakeCallback<ICoreWebView2GetFaviconCompletedHandler>(
