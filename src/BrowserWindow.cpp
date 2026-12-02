@@ -34,6 +34,11 @@ constexpr float kCornerRadius = 6.0f;
 } // namespace
 
 bool BrowserWindow::Create(HINSTANCE hInstance, int nCmdShow) {
+    Settings::Load();
+    int wx = CW_USEDEFAULT, wy = CW_USEDEFAULT, ww = 1280, wh = 820;
+    bool wmax = false;
+    Settings::GetWindowState(wx, wy, ww, wh, wmax);
+
     WNDCLASSEXW wc = {};
     wc.cbSize = sizeof(wc);
     wc.style = CS_HREDRAW | CS_VREDRAW;
@@ -49,7 +54,7 @@ bool BrowserWindow::Create(HINSTANCE hInstance, int nCmdShow) {
         kWindowClass,
         L"Search",
         WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
-        CW_USEDEFAULT, CW_USEDEFAULT, 1280, 820,
+        wx, wy, ww, wh,
         nullptr, nullptr, hInstance, this
     );
 
@@ -59,7 +64,7 @@ bool BrowserWindow::Create(HINSTANCE hInstance, int nCmdShow) {
     DwmExtendFrameIntoClientArea(hwnd_, &margins);
 
     ApplyTheme();
-    ShowWindow(hwnd_, nCmdShow);
+    ShowWindow(hwnd_, wmax ? SW_SHOWMAXIMIZED : nCmdShow);
     UpdateWindow(hwnd_);
     return true;
 }
@@ -296,13 +301,20 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             InvalidateRect(hwnd_, nullptr, TRUE);
             return 0;
         }
-        case WM_DESTROY:
+        case WM_DESTROY: {
+            WINDOWPLACEMENT wp = {sizeof(wp)};
+            if (GetWindowPlacement(hwnd_, &wp)) {
+                RECT& r = wp.rcNormalPosition;
+                Settings::SetWindowState(r.left, r.top, r.right - r.left, r.bottom - r.top, wp.showCmd == SW_SHOWMAXIMIZED);
+                Settings::Save();
+            }
             SaveSession();
             DiscardDeviceResources();
             if (uiFont_) DeleteObject(uiFont_);
             if (omniboxBrush_) DeleteObject(omniboxBrush_);
             PostQuitMessage(0);
             return 0;
+        }
     }
     return DefWindowProcW(hwnd_, msg, wParam, lParam);
 }
@@ -358,7 +370,7 @@ void BrowserWindow::OnCreate() {
             CreateTab(L"about:blank", true);
         }
     } else if (mode == Settings::StartupMode::SpecificUrl && !Settings::GetStartupUrl().empty()) {
-        CreateTab(Settings::GetStartupUrl(), true);
+        CreateTab(Omnibox::ResolveInput(Settings::GetStartupUrl()), true);
     } else {
         CreateTab(L"about:blank", true);
     }

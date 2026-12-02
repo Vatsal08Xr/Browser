@@ -13,6 +13,11 @@ bool g_darkMode = true;
 bool g_adBlockEnabled = true;
 StartupMode g_startupMode = StartupMode::NewTab;
 std::wstring g_startupUrl = L"https://duckduckgo.com";
+int g_winX = CW_USEDEFAULT;
+int g_winY = CW_USEDEFAULT;
+int g_winW = 1280;
+int g_winH = 820;
+bool g_winMax = false;
 
 std::string WideToUtf8(const std::wstring& w) {
     if (w.empty()) return "";
@@ -68,6 +73,13 @@ void SetStartupMode(StartupMode mode) { g_startupMode = mode; }
 const std::wstring& GetStartupUrl() { return g_startupUrl; }
 void SetStartupUrl(const std::wstring& url) { g_startupUrl = url; }
 
+void GetWindowState(int& x, int& y, int& w, int& h, bool& maximized) {
+    x = g_winX; y = g_winY; w = g_winW; h = g_winH; maximized = g_winMax;
+}
+void SetWindowState(int x, int y, int w, int h, bool maximized) {
+    g_winX = x; g_winY = y; g_winW = w; g_winH = h; g_winMax = maximized;
+}
+
 void Load() {
     std::ifstream file(WideToUtf8(GetSettingsFilePath()), std::ios::binary);
     if (!file.is_open()) {
@@ -114,6 +126,18 @@ void Load() {
             }
         }
     }
+    g_winMax = (json.find("\"winMax\": true") != std::string::npos);
+    auto readInt = [&](const char* key, int def) {
+        size_t p = json.find(key);
+        if (p == std::string::npos) return def;
+        size_t c = json.find(':', p);
+        if (c == std::string::npos) return def;
+        return static_cast<int>(std::strtol(json.c_str() + c + 1, nullptr, 10));
+    };
+    g_winX = readInt("\"winX\"", CW_USEDEFAULT);
+    g_winY = readInt("\"winY\"", CW_USEDEFAULT);
+    g_winW = readInt("\"winW\"", 1280);
+    g_winH = readInt("\"winH\"", 820);
 }
 
 bool Save() {
@@ -126,7 +150,12 @@ bool Save() {
          << "  \"darkMode\": " << (g_darkMode ? "true" : "false") << ",\n"
          << "  \"adBlock\": " << (g_adBlockEnabled ? "true" : "false") << ",\n"
          << "  \"startupMode\": \"" << modeStr << "\",\n"
-         << "  \"startupUrl\": \"" << WideToUtf8(g_startupUrl) << "\"\n"
+         << "  \"startupUrl\": \"" << WideToUtf8(g_startupUrl) << "\",\n"
+         << "  \"winX\": " << g_winX << ",\n"
+         << "  \"winY\": " << g_winY << ",\n"
+         << "  \"winW\": " << g_winW << ",\n"
+         << "  \"winH\": " << g_winH << ",\n"
+         << "  \"winMax\": " << (g_winMax ? "true" : "false") << "\n"
          << "}\n";
     return true;
 }
