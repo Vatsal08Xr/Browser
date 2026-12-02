@@ -18,9 +18,11 @@ public:
     const std::wstring& Url() const { return url_; }
     bool IsLoaded() const { return controller_ != nullptr; }
     bool IsLoading() const { return isLoading_; }
+    bool IsPinned() const { return isPinned_; }
 
     void SetTitle(const std::wstring& title) { title_ = title; }
     void SetUrl(const std::wstring& url) { url_ = url; }
+    void SetPinned(bool pinned) { isPinned_ = pinned; }
 
     // Lazily initializes WebView2 controller for this tab when first activated.
     void EnsureWebView(
@@ -44,6 +46,7 @@ public:
     void ZoomOut();
     void ResetZoom();
     void FocusWebView();
+    void Find(const std::wstring& query, bool forward);
 
     bool HasFavicon() const { return !faviconPixels_.empty(); }
     UINT FaviconWidth() const { return faviconW_; }
@@ -59,6 +62,7 @@ private:
     bool isLoading_ = false;
     bool isInitializing_ = false;
     bool isVisible_ = false;
+    bool isPinned_ = false;
 
     std::vector<BYTE> faviconPixels_;
     UINT faviconW_ = 0;

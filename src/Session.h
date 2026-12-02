@@ -8,6 +8,7 @@ namespace Session {
 struct SavedTab {
     std::wstring url;
     std::wstring title;
+    bool pinned = false;
 };
 
 struct State {

@@ -106,7 +106,8 @@ bool Save(const State& state) {
     file << "{\n  \"activeIndex\": " << state.activeIndex << ",\n  \"tabs\": [\n";
     for (size_t i = 0; i < state.tabs.size(); ++i) {
         file << "    { \"url\": \"" << EscapeJson(WideToUtf8(state.tabs[i].url))
-             << "\", \"title\": \"" << EscapeJson(WideToUtf8(state.tabs[i].title)) << "\" }";
+             << "\", \"title\": \"" << EscapeJson(WideToUtf8(state.tabs[i].title))
+             << "\", \"pinned\": " << (state.tabs[i].pinned ? "true" : "false") << " }";
         if (i + 1 < state.tabs.size()) file << ",";
         file << "\n";
     }
@@ -169,6 +170,9 @@ bool Load(State& outState) {
             }
         }
 
+        if (obj.find("\"pinned\": true") != std::string::npos) {
+            tab.pinned = true;
+        }
         if (!tab.url.empty()) {
             outState.tabs.push_back(std::move(tab));
         }

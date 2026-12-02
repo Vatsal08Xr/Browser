@@ -403,3 +403,14 @@ void Tab::ResetZoom() {
 void Tab::FocusWebView() {
     if (controller_) controller_->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
 }
+
+void Tab::Find(const std::wstring& query, bool forward) {
+    if (!webview_ || query.empty()) return;
+    std::wstring escaped;
+    for (wchar_t c : query) {
+        if (c == L'\\' || c == L'\'') escaped += L'\\';
+        escaped += c;
+    }
+    std::wstring script = L"window.find('" + escaped + L"', false, " + (forward ? L"false" : L"true") + L", true, false, false, false);";
+    webview_->ExecuteScript(script.c_str(), nullptr);
+}

@@ -59,6 +59,7 @@ private:
 
     HWND hwnd_ = nullptr;
     HWND omnibox_ = nullptr;
+    HWND findBox_ = nullptr;
     HFONT uiFont_ = nullptr;
     HBRUSH omniboxBrush_ = nullptr;
 
@@ -84,7 +85,9 @@ private:
     int hoveredPopupItem_ = -1;
     int draggingTabIndex_ = -1;
     int dragStartY_ = 0;
+    int dragCurrentY_ = 0;
     bool isDragging_ = false;
+    bool findOpen_ = false;
 
     std::wstring currentUrl_;
     std::wstring toastText_;

@@ -12,6 +12,7 @@
 namespace {
 constexpr wchar_t kWindowClass[] = L"SearchBrowserWindow";
 constexpr int kOmniboxId = 1001;
+constexpr int kFindBoxId = 1002;
 constexpr UINT_PTR kToastTimerId = 1;
 constexpr int kSidebarPadding = 12;
 constexpr int kNavRowTop = 10;
@@ -199,7 +200,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             return 0;
         case WM_CTLCOLOREDIT: {
-            if (reinterpret_cast<HWND>(lParam) == omnibox_) {
+            if (reinterpret_cast<HWND>(lParam) == omnibox_ || reinterpret_cast<HWND>(lParam) == findBox_) {
                 HDC hdc = reinterpret_cast<HDC>(wParam);
                 const auto& theme = Design::CurrentTheme();
                 SetTextColor(hdc, theme.textPrimary);
@@ -250,6 +251,16 @@ void BrowserWindow::OnCreate() {
     SendMessageW(omnibox_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Search or enter address..."));
     SetWindowSubclass(omnibox_, OmniboxProc, 1, reinterpret_cast<DWORD_PTR>(this));
 
+    findBox_ = CreateWindowExW(
+        0, L"EDIT", L"",
+        WS_CHILD | ES_AUTOHSCROLL,
+        kSidebarPadding + 8, kTabListTop,
+        sidebarWidth_ - 2 * kSidebarPadding - 72, 26,
+        hwnd_, reinterpret_cast<HMENU>(kFindBoxId), nullptr, nullptr
+    );
+    SendMessageW(findBox_, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), TRUE);
+    SendMessageW(findBox_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Find in page..."));
+
     InitWebViewEnvironment();
 
     Session::State saved;
@@ -257,6 +268,7 @@ void BrowserWindow::OnCreate() {
         for (const auto& t : saved.tabs) {
             auto tab = std::make_unique<Tab>(nextTabId_++, t.url);
             if (!t.title.empty()) tab->SetTitle(t.title);
+            tab->SetPinned(t.pinned);
             tabs_.push_back(std::move(tab));
         }
         SwitchToTab(saved.activeIndex);
@@ -635,15 +647,17 @@ void BrowserWindow::OnPaint() {
                 renderTarget_->DrawText(L"×", 1, iconFormat_.Get(), clearRect, brush.Get());
             }
 
-            // Tabs (draw non-dragged tabs first, then dragged tab on top at 80% opacity)
-            auto drawTab = [&](size_t i, float opacity) {
-                float top = static_cast<float>(kTabListTop + static_cast<int>(i) * (kTabHeight + kTabGap));
+            // Tabs (draw non-dragged tabs first, then dragged ghost following cursor)
+            auto drawTab = [&](size_t i, float opacity, float overrideTop = -1.0f) {
+                bool pinned = tabs_[i]->IsPinned();
+                float h = pinned ? 28.0f : static_cast<float>(kTabHeight);
+                float top = (overrideTop >= 0.0f) ? overrideTop : static_cast<float>(kTabListTop + static_cast<int>(i) * (kTabHeight + kTabGap));
                 D2D1_ROUNDED_RECT tabRect = D2D1::RoundedRect(
                     D2D1::RectF(
                         static_cast<float>(kSidebarPadding),
                         top,
                         static_cast<float>(sidebarWidth_ - kSidebarPadding),
-                        top + static_cast<float>(kTabHeight)
+                        top + h
                     ),
                     kCornerRadius, kCornerRadius
                 );
@@ -680,7 +694,7 @@ void BrowserWindow::OnPaint() {
                     }
                 }
 
-                if (textFormat_) {
+                if (textFormat_ && !pinned) {
                     brush->SetColor(ToD2DColor(i == activeTabIndex_ ? theme.textPrimary : theme.textSecondary, opacity));
                     std::wstring title = tabs_[i]->Title().empty() ? tabs_[i]->Url() : tabs_[i]->Title();
                     D2D1_RECT_F textRect = D2D1::RectF(
@@ -698,7 +712,7 @@ void BrowserWindow::OnPaint() {
                     );
                 }
 
-                if ((static_cast<int>(i) == hoveredTabIndex_ || i == activeTabIndex_) && iconFormat_) {
+                if ((static_cast<int>(i) == hoveredTabIndex_ || i == activeTabIndex_) && iconFormat_ && !pinned) {
                     brush->SetColor(ToD2DColor(theme.textSecondary, opacity));
                     D2D1_RECT_F closeRect = D2D1::RectF(
                         tabRect.rect.right - 26.0f,
@@ -715,7 +729,24 @@ void BrowserWindow::OnPaint() {
                 drawTab(i, 1.0f);
             }
             if (isDragging_ && draggingTabIndex_ >= 0 && static_cast<size_t>(draggingTabIndex_) < tabs_.size()) {
-                drawTab(static_cast<size_t>(draggingTabIndex_), 0.80f);
+                float ghostTop = static_cast<float>(dragCurrentY_ - kTabHeight / 2);
+                drawTab(static_cast<size_t>(draggingTabIndex_), 0.75f, ghostTop);
+            }
+
+            // Find in Page bar
+            if (findOpen_) {
+                D2D1_ROUNDED_RECT findBg = D2D1::RoundedRect(
+                    D2D1::RectF(static_cast<float>(kSidebarPadding), static_cast<float>(kTabListTop - 2), static_cast<float>(sidebarWidth_ - kSidebarPadding), static_cast<float>(kTabListTop + 28)),
+                    6.0f, 6.0f
+                );
+                brush->SetColor(ToD2DColor(theme.surfaceBg));
+                renderTarget_->FillRoundedRectangle(findBg, brush.Get());
+                if (iconFormat_) {
+                    brush->SetColor(ToD2DColor(theme.textSecondary));
+                    renderTarget_->DrawText(L"↑", 1, iconFormat_.Get(), D2D1::RectF(findBg.rect.right - 66, findBg.rect.top, findBg.rect.right - 44, findBg.rect.bottom), brush.Get());
+                    renderTarget_->DrawText(L"↓", 1, iconFormat_.Get(), D2D1::RectF(findBg.rect.right - 44, findBg.rect.top, findBg.rect.right - 22, findBg.rect.bottom), brush.Get());
+                    renderTarget_->DrawText(L"×", 1, iconFormat_.Get(), D2D1::RectF(findBg.rect.right - 22, findBg.rect.top, findBg.rect.right, findBg.rect.bottom), brush.Get());
+                }
             }
 
             // Toast or Download progress above bottom bar
@@ -730,8 +761,18 @@ void BrowserWindow::OnPaint() {
 
                 std::wstring msgText = !toastText_.empty() ? toastText_ : dlFilename_;
                 if (toastText_.empty()) {
-                    if (!dlActive_) msgText += L" (Done)";
-                    else if (dlTotal_ > 0) msgText += L" (" + std::to_wstring((dlReceived_ * 100) / dlTotal_) + L"%)";
+                    if (!dlActive_) msgText = L"Download Complete: " + dlFilename_;
+                    else if (dlTotal_ > 0) {
+                        int pct = static_cast<int>((dlReceived_ * 100) / dlTotal_);
+                        float w = (toastRect.rect.right - toastRect.rect.left) * (pct / 100.0f);
+                        D2D1_ROUNDED_RECT progRect = D2D1::RoundedRect(
+                            D2D1::RectF(toastRect.rect.left, toastRect.rect.top, toastRect.rect.left + w, toastRect.rect.bottom),
+                            6.0f, 6.0f
+                        );
+                        brush->SetColor(ToD2DColor(theme.accent, 0.28f));
+                        renderTarget_->FillRoundedRectangle(progRect, brush.Get());
+                        msgText += L" (" + std::to_wstring(pct) + L"%)";
+                    }
                 }
                 brush->SetColor(ToD2DColor(theme.textPrimary));
                 D2D1_RECT_F tr = D2D1::RectF(toastRect.rect.left + 10.0f, toastRect.rect.top, toastRect.rect.right - 10.0f, toastRect.rect.bottom);
@@ -988,6 +1029,30 @@ void BrowserWindow::OnLButtonDown(int x, int y) {
         return;
     }
 
+    if (findOpen_ && sidebarVisible_ && y >= kTabListTop - 2 && y <= kTabListTop + 28) {
+        int right = sidebarWidth_ - kSidebarPadding;
+        if (x >= right - 66 && x < right - 44 && !tabs_.empty()) {
+            int len = GetWindowTextLengthW(findBox_);
+            std::wstring q(len, L'\0');
+            if (len > 0) GetWindowTextW(findBox_, q.data(), len + 1);
+            tabs_[activeTabIndex_]->Find(q, false);
+            return;
+        }
+        if (x >= right - 44 && x < right - 22 && !tabs_.empty()) {
+            int len = GetWindowTextLengthW(findBox_);
+            std::wstring q(len, L'\0');
+            if (len > 0) GetWindowTextW(findBox_, q.data(), len + 1);
+            tabs_[activeTabIndex_]->Find(q, true);
+            return;
+        }
+        if (x >= right - 22 && x <= right) {
+            findOpen_ = false;
+            ShowWindow(findBox_, SW_HIDE);
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return;
+        }
+    }
+
     int idx = TabIndexAt(x, y);
     if (idx >= 0) {
         if (IsCloseButtonAt(x, y, static_cast<size_t>(idx))) {
@@ -1016,6 +1081,30 @@ void BrowserWindow::OnLButtonUp(int, int) {
 
 void BrowserWindow::OnMButtonDown(int x, int y) {
     if (bookmarksPanelOpen_) return;
+    if (findOpen_ && sidebarVisible_ && y >= kTabListTop - 2 && y <= kTabListTop + 28) {
+        int right = sidebarWidth_ - kSidebarPadding;
+        if (x >= right - 66 && x < right - 44 && !tabs_.empty()) {
+            int len = GetWindowTextLengthW(findBox_);
+            std::wstring q(len, L'\0');
+            if (len > 0) GetWindowTextW(findBox_, q.data(), len + 1);
+            tabs_[activeTabIndex_]->Find(q, false);
+            return;
+        }
+        if (x >= right - 44 && x < right - 22 && !tabs_.empty()) {
+            int len = GetWindowTextLengthW(findBox_);
+            std::wstring q(len, L'\0');
+            if (len > 0) GetWindowTextW(findBox_, q.data(), len + 1);
+            tabs_[activeTabIndex_]->Find(q, true);
+            return;
+        }
+        if (x >= right - 22 && x <= right) {
+            findOpen_ = false;
+            ShowWindow(findBox_, SW_HIDE);
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return;
+        }
+    }
+
     int idx = TabIndexAt(x, y);
     if (idx >= 0) {
         CloseTab(static_cast<size_t>(idx));
@@ -1024,6 +1113,7 @@ void BrowserWindow::OnMButtonDown(int x, int y) {
 
 void BrowserWindow::OnMouseMove(int x, int y) {
     if (draggingTabIndex_ >= 0) {
+        dragCurrentY_ = y;
         if (!isDragging_ && std::abs(y - dragStartY_) > 6) {
             isDragging_ = true;
         }
@@ -1039,9 +1129,9 @@ void BrowserWindow::OnMouseMove(int x, int y) {
                     activeTabIndex_ = static_cast<size_t>(draggingTabIndex_);
                 }
                 draggingTabIndex_ = target;
-                RECT tabArea = {0, kTabListTop, sidebarWidth_, kTabListTop + static_cast<int>(tabs_.size()) * (kTabHeight + kTabGap)};
-                InvalidateRect(hwnd_, &tabArea, FALSE);
             }
+            RECT tabArea = {0, kTabListTop, sidebarWidth_, kTabListTop + static_cast<int>(tabs_.size()) * (kTabHeight + kTabGap) + kTabHeight};
+            InvalidateRect(hwnd_, &tabArea, FALSE);
         }
         return;
     }
@@ -1114,6 +1204,30 @@ void BrowserWindow::OnMouseMove(int x, int y) {
         return;
     }
 
+    if (findOpen_ && sidebarVisible_ && y >= kTabListTop - 2 && y <= kTabListTop + 28) {
+        int right = sidebarWidth_ - kSidebarPadding;
+        if (x >= right - 66 && x < right - 44 && !tabs_.empty()) {
+            int len = GetWindowTextLengthW(findBox_);
+            std::wstring q(len, L'\0');
+            if (len > 0) GetWindowTextW(findBox_, q.data(), len + 1);
+            tabs_[activeTabIndex_]->Find(q, false);
+            return;
+        }
+        if (x >= right - 44 && x < right - 22 && !tabs_.empty()) {
+            int len = GetWindowTextLengthW(findBox_);
+            std::wstring q(len, L'\0');
+            if (len > 0) GetWindowTextW(findBox_, q.data(), len + 1);
+            tabs_[activeTabIndex_]->Find(q, true);
+            return;
+        }
+        if (x >= right - 22 && x <= right) {
+            findOpen_ = false;
+            ShowWindow(findBox_, SW_HIDE);
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return;
+        }
+    }
+
     int idx = TabIndexAt(x, y);
 
     if (navBtn != hoveredNavBtn_) {
@@ -1134,7 +1248,7 @@ void BrowserWindow::SaveSession() {
     Session::State state;
     state.activeIndex = activeTabIndex_;
     for (const auto& tab : tabs_) {
-        state.tabs.push_back({tab->Url(), tab->Title()});
+        state.tabs.push_back({tab->Url(), tab->Title(), tab->IsPinned()});
     }
     Session::Save(state);
 }
@@ -1147,10 +1261,18 @@ bool BrowserWindow::HandleAccelerator(MSG* msg) {
 }
 
 bool BrowserWindow::HandleShortcut(UINT vk, bool ctrl, bool alt) {
-    if (vk == VK_ESCAPE && bookmarksPanelOpen_) {
-        bookmarksPanelOpen_ = false;
-        InvalidateRect(hwnd_, nullptr, FALSE);
-        return true;
+    if (vk == VK_ESCAPE) {
+        if (findOpen_) {
+            findOpen_ = false;
+            ShowWindow(findBox_, SW_HIDE);
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return true;
+        }
+        if (bookmarksPanelOpen_) {
+            bookmarksPanelOpen_ = false;
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return true;
+        }
     }
     if (ctrl && !alt) {
         switch (vk) {
@@ -1169,6 +1291,15 @@ bool BrowserWindow::HandleShortcut(UINT vk, bool ctrl, bool alt) {
                 return true;
             case 'S':
                 ToggleSidebar();
+                return true;
+            case 'F':
+                findOpen_ = !findOpen_;
+                ShowWindow(findBox_, findOpen_ ? SW_SHOW : SW_HIDE);
+                if (findOpen_) {
+                    SetFocus(findBox_);
+                    SendMessageW(findBox_, EM_SETSEL, 0, -1);
+                }
+                InvalidateRect(hwnd_, nullptr, FALSE);
                 return true;
             case 'D':
                 if (!tabs_.empty()) {
@@ -1228,12 +1359,37 @@ bool BrowserWindow::HandleShortcut(UINT vk, bool ctrl, bool alt) {
 }
 
 void BrowserWindow::OnRButtonUp(int x, int y) {
+    if (findOpen_ && sidebarVisible_ && y >= kTabListTop - 2 && y <= kTabListTop + 28) {
+        int right = sidebarWidth_ - kSidebarPadding;
+        if (x >= right - 66 && x < right - 44 && !tabs_.empty()) {
+            int len = GetWindowTextLengthW(findBox_);
+            std::wstring q(len, L'\0');
+            if (len > 0) GetWindowTextW(findBox_, q.data(), len + 1);
+            tabs_[activeTabIndex_]->Find(q, false);
+            return;
+        }
+        if (x >= right - 44 && x < right - 22 && !tabs_.empty()) {
+            int len = GetWindowTextLengthW(findBox_);
+            std::wstring q(len, L'\0');
+            if (len > 0) GetWindowTextW(findBox_, q.data(), len + 1);
+            tabs_[activeTabIndex_]->Find(q, true);
+            return;
+        }
+        if (x >= right - 22 && x <= right) {
+            findOpen_ = false;
+            ShowWindow(findBox_, SW_HIDE);
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return;
+        }
+    }
+
     int idx = TabIndexAt(x, y);
     if (idx < 0) return;
 
     HMENU menu = CreatePopupMenu();
     AppendMenuW(menu, MF_STRING, 1, L"Reload");
     AppendMenuW(menu, MF_STRING, 2, L"Duplicate");
+    AppendMenuW(menu, MF_STRING, 4, tabs_[idx]->IsPinned() ? L"Unpin Tab" : L"Pin Tab");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, 3, L"Close Tab");
 
@@ -1248,5 +1404,16 @@ void BrowserWindow::OnRButtonUp(int x, int y) {
         CreateTab(tabs_[idx]->Url(), true);
     } else if (cmd == 3) {
         CloseTab(static_cast<size_t>(idx));
+    } else if (cmd == 4) {
+        bool pin = !tabs_[idx]->IsPinned();
+        tabs_[idx]->SetPinned(pin);
+        if (pin && idx > 0) {
+            auto t = std::move(tabs_[idx]);
+            tabs_.erase(tabs_.begin() + idx);
+            tabs_.insert(tabs_.begin(), std::move(t));
+            if (activeTabIndex_ == static_cast<size_t>(idx)) activeTabIndex_ = 0;
+            else if (activeTabIndex_ < static_cast<size_t>(idx)) ++activeTabIndex_;
+        }
+        InvalidateRect(hwnd_, nullptr, FALSE);
     }
 }
