@@ -10,15 +10,13 @@
 namespace {
 constexpr wchar_t kWindowClass[] = L"SearchBrowserWindow";
 constexpr int kOmniboxId = 1001;
-constexpr int kTitlebarHeight = 36;
 constexpr int kOmniboxHeight = 34;
 constexpr int kSidebarPadding = 12;
-constexpr int kOmniboxTop = kTitlebarHeight + 4;
+constexpr int kOmniboxTop = kSidebarPadding;
 constexpr int kTabHeight = 34;
 constexpr int kTabGap = 4;
 constexpr int kTabListTop = kOmniboxTop + kOmniboxHeight + 12;
 constexpr float kCornerRadius = 8.0f;
-constexpr int kResizeBorder = 6;
 
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
@@ -95,11 +93,6 @@ LRESULT CALLBACK BrowserWindow::OmniboxProc(
 
 LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
-        case WM_NCCALCSIZE:
-            if (wParam == TRUE) return 0;
-            break;
-        case WM_NCHITTEST:
-            return OnNcHitTest(static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)));
         case WM_CREATE:
             OnCreate();
             return 0;
@@ -382,34 +375,6 @@ void BrowserWindow::EnsureRenderTarget() {
     );
 }
 
-LRESULT BrowserWindow::OnNcHitTest(int screenX, int screenY) {
-    RECT rc;
-    GetWindowRect(hwnd_, &rc);
-    bool left = screenX < rc.left + kResizeBorder;
-    bool right = screenX >= rc.right - kResizeBorder;
-    bool top = screenY < rc.top + kResizeBorder;
-    bool bottom = screenY >= rc.bottom - kResizeBorder;
-
-    if (top && left) return HTTOPLEFT;
-    if (top && right) return HTTOPRIGHT;
-    if (bottom && left) return HTBOTTOMLEFT;
-    if (bottom && right) return HTBOTTOMRIGHT;
-    if (left) return HTLEFT;
-    if (right) return HTRIGHT;
-    if (top) return HTTOP;
-    if (bottom) return HTBOTTOM;
-
-    POINT pt = {screenX, screenY};
-    ScreenToClient(hwnd_, &pt);
-    if (sidebarVisible_ && pt.x < sidebarWidth_ && pt.y < kTitlebarHeight) {
-        // Leave room for the 3 Windows-style buttons on the top-right of the sidebar
-        if (pt.x < sidebarWidth_ - 90) {
-            return HTCAPTION;
-        }
-    }
-    return HTCLIENT;
-}
-
 void BrowserWindow::OnPaint() {
     PAINTSTRUCT ps;
     BeginPaint(hwnd_, &ps);
@@ -437,24 +402,6 @@ void BrowserWindow::OnPaint() {
                 D2D1::Point2F(static_cast<float>(sidebarWidth_) - 0.5f, static_cast<float>(rc.bottom)),
                 brush.Get(), 1.0f
             );
-
-            // Windows-style controls (Minimize, Maximize, Close) on top-right of sidebar
-            const wchar_t* winIcons[3] = {L"─", L"□", L"×"};
-            for (int b = 0; b < 3; ++b) {
-                float left = static_cast<float>(sidebarWidth_ - 90 + b * 30);
-                D2D1_ROUNDED_RECT btnRect = D2D1::RoundedRect(
-                    D2D1::RectF(left, 4.0f, left + 28.0f, 32.0f),
-                    6.0f, 6.0f
-                );
-                if (hoveredWinBtn_ == b) {
-                    brush->SetColor(b == 2 ? ToD2DColor(RGB(232, 17, 35)) : ToD2DColor(theme.hoverTabBg));
-                    renderTarget_->FillRoundedRectangle(btnRect, brush.Get());
-                }
-                if (iconFormat_) {
-                    brush->SetColor((hoveredWinBtn_ == 2 && b == 2) ? D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f) : ToD2DColor(theme.textSecondary));
-                    renderTarget_->DrawText(winIcons[b], 1, iconFormat_.Get(), btnRect.rect, brush.Get());
-                }
-            }
 
             // Rounded Omnibox container
             D2D1_ROUNDED_RECT omniRect = D2D1::RoundedRect(
@@ -546,14 +493,6 @@ bool BrowserWindow::IsCloseButtonAt(int x, int, size_t) const {
 }
 
 void BrowserWindow::OnLButtonDown(int x, int y) {
-    if (sidebarVisible_ && y >= 4 && y <= 32 && x >= sidebarWidth_ - 90 && x < sidebarWidth_) {
-        int b = (x - (sidebarWidth_ - 90)) / 30;
-        if (b == 0) ShowWindow(hwnd_, SW_MINIMIZE);
-        else if (b == 1) ShowWindow(hwnd_, IsZoomed(hwnd_) ? SW_RESTORE : SW_MAXIMIZE);
-        else if (b == 2) PostMessageW(hwnd_, WM_CLOSE, 0, 0);
-        return;
-    }
-
     int idx = TabIndexAt(x, y);
     if (idx >= 0) {
         if (IsCloseButtonAt(x, y, static_cast<size_t>(idx))) {
@@ -565,14 +504,9 @@ void BrowserWindow::OnLButtonDown(int x, int y) {
 }
 
 void BrowserWindow::OnMouseMove(int x, int y) {
-    int winBtn = -1;
-    if (sidebarVisible_ && y >= 4 && y <= 32 && x >= sidebarWidth_ - 90 && x < sidebarWidth_) {
-        winBtn = (x - (sidebarWidth_ - 90)) / 30;
-    }
     int idx = TabIndexAt(x, y);
-    if (idx != hoveredTabIndex_ || winBtn != hoveredWinBtn_) {
+    if (idx != hoveredTabIndex_) {
         hoveredTabIndex_ = idx;
-        hoveredWinBtn_ = winBtn;
         InvalidateRect(hwnd_, nullptr, FALSE);
     }
 }
