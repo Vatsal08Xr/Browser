@@ -10,6 +10,7 @@
 #include <cstdint>
 #include "Tab.h"
 #include "Storage.h"
+#include "BookmarkPopup.h"
 
 class BrowserWindow {
 public:
@@ -102,6 +103,8 @@ private:
     std::vector<float> tabHoverAlpha_;
     std::vector<Storage::Entry> autocompleteItems_;
     int autocompleteIndex_ = -1;
+
+    BookmarkPopup bookmarkPopup_;
 
     std::wstring currentUrl_;
     std::wstring toastText_;

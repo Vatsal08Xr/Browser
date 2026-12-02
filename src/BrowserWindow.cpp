@@ -1139,100 +1139,6 @@ void BrowserWindow::OnPaint() {
                     renderTarget_->DrawText(L"\uE713", 1, fmt, bRect, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
                 }
             }
-
-            // Bookmark Popup Menu UI (floating above the bottom-left Bookmark button)
-            if (bookmarksPanelOpen_) {
-                D2D1_RECT_F pop = GetBookmarkPopupRect(rc);
-                D2D1_ROUNDED_RECT popRound = D2D1::RoundedRect(pop, 12.0f, 12.0f);
-                brush->SetColor(ToD2DColor(theme.surfaceBg));
-                renderTarget_->FillRoundedRectangle(popRound, brush.Get());
-                brush->SetColor(ToD2DColor(theme.border));
-                renderTarget_->DrawRoundedRectangle(popRound, brush.Get(), 1.0f);
-
-                // Pointer triangle above Bookmark icon
-                float triX = static_cast<float>(kSidebarPadding + 16);
-                Microsoft::WRL::ComPtr<ID2D1PathGeometry> tri;
-                if (SUCCEEDED(d2dFactory_->CreatePathGeometry(tri.GetAddressOf())) && tri) {
-                    Microsoft::WRL::ComPtr<ID2D1GeometrySink> sink;
-                    if (SUCCEEDED(tri->Open(sink.GetAddressOf())) && sink) {
-                        sink->BeginFigure(D2D1::Point2F(triX - 7.0f, pop.bottom - 0.5f), D2D1_FIGURE_BEGIN_FILLED);
-                        sink->AddLine(D2D1::Point2F(triX, pop.bottom + 6.5f));
-                        sink->AddLine(D2D1::Point2F(triX + 7.0f, pop.bottom - 0.5f));
-                        sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-                        sink->Close();
-                    }
-                    brush->SetColor(ToD2DColor(theme.surfaceBg));
-                    renderTarget_->FillGeometry(tri.Get(), brush.Get());
-                    brush->SetColor(ToD2DColor(theme.border));
-                    renderTarget_->DrawLine(D2D1::Point2F(triX - 7.0f, pop.bottom), D2D1::Point2F(triX, pop.bottom + 6.5f), brush.Get(), 1.0f);
-                    renderTarget_->DrawLine(D2D1::Point2F(triX, pop.bottom + 6.5f), D2D1::Point2F(triX + 7.0f, pop.bottom), brush.Get(), 1.0f);
-                }
-
-                const auto& list = Storage::GetBookmarks();
-                size_t count = std::min<size_t>(list.size(), 6);
-                float curY = pop.top + 8.0f;
-
-                if (count == 0) {
-                    if (textFormat_) {
-                        brush->SetColor(ToD2DColor(theme.textSecondary, 0.75f));
-                        D2D1_RECT_F emptyRc = D2D1::RectF(pop.left + 14.0f, curY, pop.right - 14.0f, curY + 28.0f);
-                        renderTarget_->DrawText(L"No bookmarks yet", 16, textFormat_.Get(), emptyRc, brush.Get());
-                    }
-                    curY += 36.0f;
-                } else {
-                    for (size_t i = 0; i < count; ++i) {
-                        D2D1_RECT_F itemRc = D2D1::RectF(pop.left + 6.0f, curY, pop.right - 6.0f, curY + 28.0f);
-                        if (hoveredPopupItem_ == static_cast<int>(i)) {
-                            brush->SetColor(ToD2DColor(theme.hoverTabBg));
-                            renderTarget_->FillRoundedRectangle(D2D1::RoundedRect(itemRc, 6.0f, 6.0f), brush.Get());
-                        }
-                        if (textFormat_) {
-                            brush->SetColor(ToD2DColor(theme.textPrimary));
-                            const std::wstring& label = list[i].title.empty() ? list[i].url : list[i].title;
-                            D2D1_RECT_F tr = D2D1::RectF(itemRc.left + 10.0f, itemRc.top, itemRc.right - 10.0f, itemRc.bottom);
-                            renderTarget_->DrawText(label.c_str(), static_cast<UINT32>(label.size()), textFormat_.Get(), tr, brush.Get());
-                        }
-                        curY += 30.0f;
-                    }
-                    curY += 8.0f;
-                }
-
-                // Divider line
-                brush->SetColor(ToD2DColor(theme.border));
-                renderTarget_->DrawLine(D2D1::Point2F(pop.left + 1.0f, curY), D2D1::Point2F(pop.right - 1.0f, curY), brush.Get(), 1.0f);
-                curY += 5.0f;
-
-                // Action 0: Add This Page
-                std::wstring curUrl = tabs_.empty() ? L"" : tabs_[activeTabIndex_]->Url();
-                bool canAdd = Storage::IsBookmarkableUrl(curUrl) && !Storage::IsBookmarked(curUrl);
-                D2D1_RECT_F addRc = D2D1::RectF(pop.left + 6.0f, curY, pop.right - 6.0f, curY + 32.0f);
-                if (canAdd && hoveredPopupItem_ == 100) {
-                    brush->SetColor(ToD2DColor(theme.hoverTabBg));
-                    renderTarget_->FillRoundedRectangle(D2D1::RoundedRect(addRc, 6.0f, 6.0f), brush.Get());
-                }
-                DrawBookmarkRibbon(
-                    brush.Get(), pop.left + 22.0f, curY + 16.0f, false,
-                    ToD2DColor(theme.textPrimary, canAdd ? 0.9f : 0.35f)
-                );
-                if (textFormat_) {
-                    brush->SetColor(ToD2DColor(theme.textPrimary, canAdd ? 0.95f : 0.35f));
-                    D2D1_RECT_F tr = D2D1::RectF(pop.left + 38.0f, curY, pop.right - 12.0f, curY + 32.0f);
-                    renderTarget_->DrawText(L"Add This Page", 13, textFormat_.Get(), tr, brush.Get());
-                }
-                curY += 34.0f;
-
-                // Action 1: Manage Bookmarks...
-                D2D1_RECT_F mgrRc = D2D1::RectF(pop.left + 6.0f, curY, pop.right - 6.0f, curY + 32.0f);
-                if (hoveredPopupItem_ == 101) {
-                    brush->SetColor(ToD2DColor(theme.hoverTabBg));
-                    renderTarget_->FillRoundedRectangle(D2D1::RoundedRect(mgrRc, 6.0f, 6.0f), brush.Get());
-                }
-                if (textFormat_) {
-                    brush->SetColor(ToD2DColor(theme.textPrimary, 0.95f));
-                    D2D1_RECT_F tr = D2D1::RectF(pop.left + 38.0f, curY, pop.right - 12.0f, curY + 32.0f);
-                    renderTarget_->DrawText(L"Manage Bookmarks...", 19, textFormat_.Get(), tr, brush.Get());
-                }
-            }
         }
 
         HRESULT hr = renderTarget_->EndDraw();
@@ -1313,68 +1219,44 @@ void BrowserWindow::OnLButtonDown(int pxX, int pxY) {
             int bx = kSidebarPadding + b * 38;
             if (x >= bx && x <= bx + 32) {
                 if (b == 0) {
-                    bookmarksPanelOpen_ = !bookmarksPanelOpen_;
-                    hoveredPopupItem_ = -1;
+                    if (bookmarkPopup_.IsOpen()) {
+                        bookmarkPopup_.Close();
+                    } else {
+                        POINT anchor = {DipToPx(kSidebarPadding), DipToPx(bottomY - 6)};
+                        ClientToScreen(hwnd_, &anchor);
+                        std::wstring curUrl = tabs_.empty() ? L"" : tabs_[activeTabIndex_]->Url();
+                        bookmarksPanelOpen_ = true;
+                        bookmarkPopup_.Show(
+                            hwnd_, anchor.x, anchor.y, curUrl,
+                            [this](const std::wstring& u) {
+                                if (!tabs_.empty()) tabs_[activeTabIndex_]->Navigate(u);
+                            },
+                            [this]() {
+                                if (!tabs_.empty()) {
+                                    const auto& u = tabs_[activeTabIndex_]->Url();
+                                    if (Storage::IsBookmarkableUrl(u)) {
+                                        Storage::ToggleBookmark(u, tabs_[activeTabIndex_]->Title());
+                                        toastText_ = Storage::IsBookmarked(u) ? L"Bookmark Added" : L"Bookmark Removed";
+                                        SetTimer(hwnd_, kToastTimerId, 2000, nullptr);
+                                        InvalidateRect(hwnd_, nullptr, FALSE);
+                                    }
+                                }
+                            },
+                            [this]() { CreateTab(L"search://bookmarks", true); },
+                            [this]() {
+                                bookmarksPanelOpen_ = false;
+                                InvalidateRect(hwnd_, nullptr, FALSE);
+                            }
+                        );
+                    }
                     InvalidateRect(hwnd_, nullptr, FALSE);
                 } else {
-                    bookmarksPanelOpen_ = false;
+                    bookmarkPopup_.Close();
                     CreateTab(L"search://settings", true);
                 }
                 return;
             }
         }
-    }
-
-    if (bookmarksPanelOpen_) {
-        D2D1_RECT_F pop = GetBookmarkPopupRect(rc);
-        if (x >= pop.left && x <= pop.right && y >= pop.top && y <= pop.bottom) {
-            const auto& list = Storage::GetBookmarks();
-            size_t count = std::min<size_t>(list.size(), 6);
-            float curY = pop.top + 8.0f;
-            if (count > 0) {
-                for (size_t i = 0; i < count; ++i) {
-                    if (y >= curY && y < curY + 30.0f && !tabs_.empty()) {
-                        tabs_[activeTabIndex_]->Navigate(list[i].url);
-                        bookmarksPanelOpen_ = false;
-                        InvalidateRect(hwnd_, nullptr, FALSE);
-                        SetFocus(hwnd_);
-                        return;
-                    }
-                    curY += 30.0f;
-                }
-                curY += 8.0f;
-            } else {
-                curY += 36.0f;
-            }
-            curY += 6.0f; // divider
-
-            if (y >= curY && y < curY + 34.0f) {
-                if (!tabs_.empty()) {
-                    const auto& url = tabs_[activeTabIndex_]->Url();
-                    if (Storage::IsBookmarkableUrl(url) && !Storage::IsBookmarked(url)) {
-                        Storage::AddBookmark(url, tabs_[activeTabIndex_]->Title());
-                        toastText_ = L"Bookmark Added";
-                        SetTimer(hwnd_, kToastTimerId, 2000, nullptr);
-                        bookmarksPanelOpen_ = false;
-                        InvalidateRect(hwnd_, nullptr, FALSE);
-                    }
-                }
-                return;
-            }
-            curY += 34.0f;
-
-            if (y >= curY && y < curY + 34.0f) {
-                bookmarksPanelOpen_ = false;
-                CreateTab(L"search://bookmarks", true);
-                InvalidateRect(hwnd_, nullptr, FALSE);
-                return;
-            }
-            return;
-        }
-        // Clicked outside the popup -> dismiss
-        bookmarksPanelOpen_ = false;
-        InvalidateRect(hwnd_, nullptr, FALSE);
-        return;
     }
 
     if (findOpen_ && sidebarVisible_ && y >= kTabListTop - 2 && y <= kTabListTop + 28) {
