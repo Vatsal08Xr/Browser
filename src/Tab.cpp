@@ -5,6 +5,7 @@
 #include "NewTabPage.h"
 #include "Settings.h"
 #include "SettingsPage.h"
+#include "Storage.h"
 #include <wincodec.h>
 
 using Microsoft::WRL::ComPtr;
@@ -25,7 +26,8 @@ void Tab::EnsureWebView(
     ICoreWebView2Environment* env,
     const RECT& bounds,
     std::function<void(Tab*)> onStateChanged,
-    std::function<bool(UINT vk, bool ctrl, bool alt)> onAccelerator
+    std::function<bool(UINT vk, bool ctrl, bool alt)> onAccelerator,
+    std::function<void(const std::wstring&, INT64, INT64, bool)> onDownload
 ) {
     if (controller_ || isInitializing_ || !env) return;
     isInitializing_ = true;
@@ -33,7 +35,7 @@ void Tab::EnsureWebView(
     env->CreateCoreWebView2Controller(
         parentHwnd,
         MakeCallback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
-            [this, env, bounds, onStateChanged, onAccelerator](HRESULT result, ICoreWebView2Controller* controller) -> HRESULT {
+            [this, env, bounds, onStateChanged, onAccelerator, onDownload](HRESULT result, ICoreWebView2Controller* controller) -> HRESULT {
                 isInitializing_ = false;
                 if (FAILED(result) || !controller) return result;
 
@@ -114,6 +116,7 @@ void Tab::EnsureWebView(
                                 if (SUCCEEDED(sender->get_Source(&uri)) && uri) {
                                     url_ = uri;
                                     CoTaskMemFree(uri);
+                                    Storage::AddHistory(url_, title_);
                                 }
                                 if (onStateChanged) onStateChanged(this);
                                 return S_OK;
@@ -221,6 +224,63 @@ void Tab::EnsureWebView(
                         ).Get(),
                         &msgToken
                     );
+
+                    // 5. DownloadStarting handler (ICoreWebView2_4)
+                    ComPtr<ICoreWebView2_4> webview4;
+                    if (onDownload && SUCCEEDED(webview_->QueryInterface(IID_ICoreWebView2_4, reinterpret_cast<void**>(webview4.GetAddressOf()))) && webview4) {
+                        EventRegistrationToken dlToken;
+                        webview4->add_DownloadStarting(
+                            MakeCallback<ICoreWebView2DownloadStartingEventHandler>(
+                                [onDownload](ICoreWebView2*, ICoreWebView2DownloadStartingEventArgs* args) -> HRESULT {
+                                    ComPtr<ICoreWebView2DownloadOperation> op;
+                                    if (FAILED(args->get_DownloadOperation(&op)) || !op) return S_OK;
+
+                                    std::wstring filename = L"Downloading...";
+                                    LPWSTR path = nullptr;
+                                    if (SUCCEEDED(op->get_ResultFilePath(&path)) && path) {
+                                        std::wstring full(path);
+                                        CoTaskMemFree(path);
+                                        size_t slash = full.find_last_of(L"\\/");
+                                        filename = (slash != std::wstring::npos) ? full.substr(slash + 1) : full;
+                                    }
+                                    INT64 total = 0;
+                                    op->get_TotalBytesToReceive(&total);
+                                    onDownload(filename, 0, total, false);
+
+                                    EventRegistrationToken t1, t2;
+                                    op->add_BytesReceivedChanged(
+                                        MakeCallback<ICoreWebView2BytesReceivedChangedEventHandler>(
+                                            [op, filename, onDownload](ICoreWebView2DownloadOperation*, IUnknown*) -> HRESULT {
+                                                INT64 rec = 0, tot = 0;
+                                                op->get_BytesReceived(&rec);
+                                                op->get_TotalBytesToReceive(&tot);
+                                                onDownload(filename, rec, tot, false);
+                                                return S_OK;
+                                            }
+                                        ).Get(),
+                                        &t1
+                                    );
+                                    op->add_StateChanged(
+                                        MakeCallback<ICoreWebView2StateChangedEventHandler>(
+                                            [op, filename, onDownload](ICoreWebView2DownloadOperation*, IUnknown*) -> HRESULT {
+                                                COREWEBVIEW2_DOWNLOAD_STATE st;
+                                                if (SUCCEEDED(op->get_State(&st)) && st != COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS) {
+                                                    INT64 rec = 0, tot = 0;
+                                                    op->get_BytesReceived(&rec);
+                                                    op->get_TotalBytesToReceive(&tot);
+                                                    onDownload(filename, rec, tot, true);
+                                                }
+                                                return S_OK;
+                                            }
+                                        ).Get(),
+                                        &t2
+                                    );
+                                    return S_OK;
+                                }
+                            ).Get(),
+                            &dlToken
+                        );
+                    }
 
                     if (url_ == L"search://settings") {
                         webview_->NavigateToString(SettingsPage::GetHtml(Design::IsSystemDarkMode()).c_str());

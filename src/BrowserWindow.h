@@ -79,4 +79,9 @@ private:
     int draggingTabIndex_ = -1;
     int dragStartY_ = 0;
     bool isDragging_ = false;
+
+    std::wstring dlFilename_;
+    INT64 dlReceived_ = 0;
+    INT64 dlTotal_ = 0;
+    bool dlActive_ = false;
 };

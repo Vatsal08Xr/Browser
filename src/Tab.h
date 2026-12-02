@@ -28,7 +28,8 @@ public:
         ICoreWebView2Environment* env,
         const RECT& bounds,
         std::function<void(Tab*)> onStateChanged,
-        std::function<bool(UINT vk, bool ctrl, bool alt)> onAccelerator = nullptr
+        std::function<bool(UINT vk, bool ctrl, bool alt)> onAccelerator = nullptr,
+        std::function<void(const std::wstring&, INT64, INT64, bool)> onDownload = nullptr
     );
 
     void SetBounds(const RECT& bounds);

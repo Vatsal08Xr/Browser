@@ -4,6 +4,7 @@
 #include "Omnibox.h"
 #include "Session.h"
 #include "Settings.h"
+#include "Storage.h"
 #include <commctrl.h>
 #include <dwmapi.h>
 #include <shlobj.h>
@@ -80,6 +81,9 @@ LRESULT CALLBACK BrowserWindow::OmniboxProc(
     UINT_PTR, DWORD_PTR dwRefData
 ) {
     auto* self = reinterpret_cast<BrowserWindow*>(dwRefData);
+    if (msg == WM_SETFOCUS || msg == WM_KILLFOCUS) {
+        if (self) InvalidateRect(self->hwnd_, nullptr, FALSE);
+    }
     if (msg == WM_CHAR) {
         if (wParam == 0x7F || (wParam < 32 && wParam != VK_BACK && wParam != VK_RETURN)) {
             return 0;
@@ -87,6 +91,33 @@ LRESULT CALLBACK BrowserWindow::OmniboxProc(
     }
     if (msg == WM_KEYDOWN) {
         bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+        if (ctrl) {
+            switch (wParam) {
+                case 'A': SendMessageW(hwnd, EM_SETSEL, 0, -1); return 0;
+                case 'C': SendMessageW(hwnd, WM_COPY, 0, 0); return 0;
+                case 'X': SendMessageW(hwnd, WM_CUT, 0, 0); return 0;
+                case 'V': SendMessageW(hwnd, WM_PASTE, 0, 0); return 0;
+                case 'Z': SendMessageW(hwnd, WM_UNDO, 0, 0); return 0;
+                case VK_LEFT:
+                case VK_RIGHT: {
+                    DWORD start = 0, end = 0;
+                    SendMessageW(hwnd, EM_GETSEL, reinterpret_cast<WPARAM>(&start), reinterpret_cast<LPARAM>(&end));
+                    int len = GetWindowTextLengthW(hwnd);
+                    std::wstring text(len, L'\0');
+                    GetWindowTextW(hwnd, text.data(), len + 1);
+                    size_t pos = end;
+                    if (wParam == VK_LEFT) {
+                        while (pos > 0 && iswspace(text[pos - 1])) --pos;
+                        while (pos > 0 && !iswspace(text[pos - 1])) --pos;
+                    } else {
+                        while (pos < static_cast<size_t>(len) && !iswspace(text[pos])) ++pos;
+                        while (pos < static_cast<size_t>(len) && iswspace(text[pos])) ++pos;
+                    }
+                    SendMessageW(hwnd, EM_SETSEL, pos, pos);
+                    return 0;
+                }
+            }
+        }
         if (wParam == VK_RETURN) {
             int len = GetWindowTextLengthW(hwnd);
             std::wstring text(len, L'\0');
@@ -189,6 +220,8 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
 
 void BrowserWindow::OnCreate() {
     Settings::Load();
+    Storage::LoadBookmarks();
+    Storage::LoadHistory();
     InitDirect2D();
 
     uiFont_ = CreateFontW(
@@ -247,6 +280,13 @@ void BrowserWindow::InitWebViewEnvironment() {
                         },
                         [this](UINT vk, bool ctrl, bool alt) {
                             return HandleShortcut(vk, ctrl, alt);
+                        },
+                        [this](const std::wstring& fn, INT64 rec, INT64 tot, bool done) {
+                            dlFilename_ = fn;
+                            dlReceived_ = rec;
+                            dlTotal_ = tot;
+                            dlActive_ = !done;
+                            InvalidateRect(hwnd_, nullptr, FALSE);
                         }
                     );
                 }
@@ -298,6 +338,13 @@ void BrowserWindow::SwitchToTab(size_t index) {
             },
             [this](UINT vk, bool ctrl, bool alt) {
                 return HandleShortcut(vk, ctrl, alt);
+            },
+            [this](const std::wstring& fn, INT64 rec, INT64 tot, bool done) {
+                dlFilename_ = fn;
+                dlReceived_ = rec;
+                dlTotal_ = tot;
+                dlActive_ = !done;
+                InvalidateRect(hwnd_, nullptr, FALSE);
             }
         );
     }
@@ -502,12 +549,25 @@ void BrowserWindow::OnPaint() {
             if (omnibox_ && GetWindowTextLengthW(omnibox_) > 0 && iconFormat_) {
                 brush->SetColor(ToD2DColor(theme.textSecondary));
                 D2D1_RECT_F clearRect = D2D1::RectF(
-                    static_cast<float>(sidebarWidth_ - kSidebarPadding - 28),
+                    static_cast<float>(sidebarWidth_ - kSidebarPadding - 44),
                     static_cast<float>(kOmniboxTop),
-                    static_cast<float>(sidebarWidth_ - kSidebarPadding - 4),
+                    static_cast<float>(sidebarWidth_ - kSidebarPadding - 24),
                     static_cast<float>(kOmniboxTop + kOmniboxHeight)
                 );
                 renderTarget_->DrawText(L"×", 1, iconFormat_.Get(), clearRect, brush.Get());
+            }
+
+            // Bookmark star (☆ / ★) on the right of the Omnibox
+            if (iconFormat_ && !tabs_.empty()) {
+                bool starred = Storage::IsBookmarked(tabs_[activeTabIndex_]->Url());
+                brush->SetColor(ToD2DColor(starred ? theme.accent : theme.textSecondary));
+                D2D1_RECT_F starRect = D2D1::RectF(
+                    static_cast<float>(sidebarWidth_ - kSidebarPadding - 24),
+                    static_cast<float>(kOmniboxTop),
+                    static_cast<float>(sidebarWidth_ - kSidebarPadding - 2),
+                    static_cast<float>(kOmniboxTop + kOmniboxHeight)
+                );
+                renderTarget_->DrawText(starred ? L"★" : L"☆", 1, iconFormat_.Get(), starRect, brush.Get());
             }
 
             // Tabs (draw non-dragged tabs first, then dragged tab on top at 80% opacity)
@@ -592,6 +652,53 @@ void BrowserWindow::OnPaint() {
             if (isDragging_ && draggingTabIndex_ >= 0 && static_cast<size_t>(draggingTabIndex_) < tabs_.size()) {
                 drawTab(static_cast<size_t>(draggingTabIndex_), 0.80f);
             }
+
+            // Bookmarks section below tabs (or Recent History if Omnibox is focused & empty)
+            float sectionTop = static_cast<float>(kTabListTop + static_cast<int>(tabs_.size()) * (kTabHeight + kTabGap) + 12);
+            bool showHistory = (omnibox_ && GetFocus() == omnibox_ && GetWindowTextLengthW(omnibox_) == 0 && !Storage::GetHistory().empty());
+            const auto& list = showHistory ? Storage::GetHistory() : Storage::GetBookmarks();
+            if (!list.empty() && textFormat_) {
+                brush->SetColor(ToD2DColor(theme.textSecondary, 0.7f));
+                const wchar_t* hdr = showHistory ? L"RECENT HISTORY" : L"BOOKMARKS";
+                D2D1_RECT_F hdrRect = D2D1::RectF(static_cast<float>(kSidebarPadding + 4), sectionTop, static_cast<float>(sidebarWidth_ - kSidebarPadding), sectionTop + 20.0f);
+                renderTarget_->DrawText(hdr, static_cast<UINT32>(wcslen(hdr)), textFormat_.Get(), hdrRect, brush.Get());
+                sectionTop += 22.0f;
+
+                size_t maxItems = std::min<size_t>(list.size(), 6);
+                for (size_t i = 0; i < maxItems; ++i) {
+                    D2D1_RECT_F itemRect = D2D1::RectF(
+                        static_cast<float>(kSidebarPadding + 8),
+                        sectionTop + i * 26.0f,
+                        static_cast<float>(sidebarWidth_ - kSidebarPadding - 8),
+                        sectionTop + (i + 1) * 26.0f
+                    );
+                    brush->SetColor(ToD2DColor(theme.textSecondary));
+                    const std::wstring& label = list[i].title.empty() ? list[i].url : list[i].title;
+                    renderTarget_->DrawText(label.c_str(), static_cast<UINT32>(label.size()), textFormat_.Get(), itemRect, brush.Get());
+                }
+            }
+
+            // Download progress toast at bottom of sidebar
+            if (!dlFilename_.empty() && textFormat_) {
+                float dlTop = static_cast<float>(rc.bottom - 44);
+                D2D1_ROUNDED_RECT dlRect = D2D1::RoundedRect(
+                    D2D1::RectF(static_cast<float>(kSidebarPadding), dlTop, static_cast<float>(sidebarWidth_ - kSidebarPadding), static_cast<float>(rc.bottom - 10)),
+                    6.0f, 6.0f
+                );
+                brush->SetColor(ToD2DColor(theme.surfaceBg));
+                renderTarget_->FillRoundedRectangle(dlRect, brush.Get());
+
+                std::wstring dlText = dlFilename_;
+                if (!dlActive_) {
+                    dlText += L" (Done)";
+                } else if (dlTotal_ > 0) {
+                    int pct = static_cast<int>((dlReceived_ * 100) / dlTotal_);
+                    dlText += L" (" + std::to_wstring(pct) + L"%)";
+                }
+                brush->SetColor(ToD2DColor(theme.textPrimary));
+                D2D1_RECT_F dlTextRect = D2D1::RectF(dlRect.rect.left + 8.0f, dlRect.rect.top, dlRect.rect.right - 8.0f, dlRect.rect.bottom);
+                renderTarget_->DrawText(dlText.c_str(), static_cast<UINT32>(dlText.size()), textFormat_.Get(), dlTextRect, brush.Get());
+            }
         }
 
         HRESULT hr = renderTarget_->EndDraw();
@@ -640,13 +747,21 @@ void BrowserWindow::OnLButtonDown(int x, int y) {
         }
     }
 
-    if (sidebarVisible_ && y >= kOmniboxTop && y <= kOmniboxTop + kOmniboxHeight &&
-        x >= sidebarWidth_ - kSidebarPadding - 28 && x <= sidebarWidth_ - kSidebarPadding) {
-        if (omnibox_ && GetWindowTextLengthW(omnibox_) > 0) {
-            SetWindowTextW(omnibox_, L"");
-            SetFocus(omnibox_);
-            InvalidateRect(hwnd_, nullptr, FALSE);
+    if (sidebarVisible_ && y >= kOmniboxTop && y <= kOmniboxTop + kOmniboxHeight) {
+        if (x >= sidebarWidth_ - kSidebarPadding - 24 && x <= sidebarWidth_ - kSidebarPadding) {
+            if (!tabs_.empty()) {
+                Storage::ToggleBookmark(tabs_[activeTabIndex_]->Url(), tabs_[activeTabIndex_]->Title());
+                InvalidateRect(hwnd_, nullptr, FALSE);
+            }
             return;
+        }
+        if (x >= sidebarWidth_ - kSidebarPadding - 44 && x < sidebarWidth_ - kSidebarPadding - 24) {
+            if (omnibox_ && GetWindowTextLengthW(omnibox_) > 0) {
+                SetWindowTextW(omnibox_, L"");
+                SetFocus(omnibox_);
+                InvalidateRect(hwnd_, nullptr, FALSE);
+                return;
+            }
         }
     }
 
@@ -660,6 +775,19 @@ void BrowserWindow::OnLButtonDown(int x, int y) {
             isDragging_ = false;
             SetCapture(hwnd_);
             SwitchToTab(static_cast<size_t>(idx));
+        }
+        return;
+    }
+
+    // Click on Bookmarks or Recent History items
+    int sectionTop = kTabListTop + static_cast<int>(tabs_.size()) * (kTabHeight + kTabGap) + 34;
+    bool showHistory = (omnibox_ && GetFocus() == omnibox_ && GetWindowTextLengthW(omnibox_) == 0 && !Storage::GetHistory().empty());
+    const auto& list = showHistory ? Storage::GetHistory() : Storage::GetBookmarks();
+    if (sidebarVisible_ && !list.empty() && y >= sectionTop) {
+        size_t itemIdx = static_cast<size_t>((y - sectionTop) / 26);
+        if (itemIdx < std::min<size_t>(list.size(), 6) && !tabs_.empty()) {
+            tabs_[activeTabIndex_]->Navigate(list[itemIdx].url);
+            SetFocus(hwnd_);
         }
     }
 }
@@ -677,13 +805,21 @@ void BrowserWindow::OnLButtonUp(int, int) {
 }
 
 void BrowserWindow::OnMButtonDown(int x, int y) {
-    if (sidebarVisible_ && y >= kOmniboxTop && y <= kOmniboxTop + kOmniboxHeight &&
-        x >= sidebarWidth_ - kSidebarPadding - 28 && x <= sidebarWidth_ - kSidebarPadding) {
-        if (omnibox_ && GetWindowTextLengthW(omnibox_) > 0) {
-            SetWindowTextW(omnibox_, L"");
-            SetFocus(omnibox_);
-            InvalidateRect(hwnd_, nullptr, FALSE);
+    if (sidebarVisible_ && y >= kOmniboxTop && y <= kOmniboxTop + kOmniboxHeight) {
+        if (x >= sidebarWidth_ - kSidebarPadding - 24 && x <= sidebarWidth_ - kSidebarPadding) {
+            if (!tabs_.empty()) {
+                Storage::ToggleBookmark(tabs_[activeTabIndex_]->Url(), tabs_[activeTabIndex_]->Title());
+                InvalidateRect(hwnd_, nullptr, FALSE);
+            }
             return;
+        }
+        if (x >= sidebarWidth_ - kSidebarPadding - 44 && x < sidebarWidth_ - kSidebarPadding - 24) {
+            if (omnibox_ && GetWindowTextLengthW(omnibox_) > 0) {
+                SetWindowTextW(omnibox_, L"");
+                SetFocus(omnibox_);
+                InvalidateRect(hwnd_, nullptr, FALSE);
+                return;
+            }
         }
     }
 
@@ -729,13 +865,21 @@ void BrowserWindow::OnMouseMove(int x, int y) {
         }
     }
 
-    if (sidebarVisible_ && y >= kOmniboxTop && y <= kOmniboxTop + kOmniboxHeight &&
-        x >= sidebarWidth_ - kSidebarPadding - 28 && x <= sidebarWidth_ - kSidebarPadding) {
-        if (omnibox_ && GetWindowTextLengthW(omnibox_) > 0) {
-            SetWindowTextW(omnibox_, L"");
-            SetFocus(omnibox_);
-            InvalidateRect(hwnd_, nullptr, FALSE);
+    if (sidebarVisible_ && y >= kOmniboxTop && y <= kOmniboxTop + kOmniboxHeight) {
+        if (x >= sidebarWidth_ - kSidebarPadding - 24 && x <= sidebarWidth_ - kSidebarPadding) {
+            if (!tabs_.empty()) {
+                Storage::ToggleBookmark(tabs_[activeTabIndex_]->Url(), tabs_[activeTabIndex_]->Title());
+                InvalidateRect(hwnd_, nullptr, FALSE);
+            }
             return;
+        }
+        if (x >= sidebarWidth_ - kSidebarPadding - 44 && x < sidebarWidth_ - kSidebarPadding - 24) {
+            if (omnibox_ && GetWindowTextLengthW(omnibox_) > 0) {
+                SetWindowTextW(omnibox_, L"");
+                SetFocus(omnibox_);
+                InvalidateRect(hwnd_, nullptr, FALSE);
+                return;
+            }
         }
     }
 
