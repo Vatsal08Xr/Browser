@@ -954,10 +954,11 @@ void BrowserWindow::OnPaint() {
             }
 
             // Toast or Download progress above bottom bar
+            float clientH = static_cast<float>(PxToDip(rc.bottom));
             if ((!toastText_.empty() || !dlFilename_.empty()) && textFormat_) {
-                float toastTop = static_cast<float>(rc.bottom - 82);
+                float toastTop = clientH - 82.0f;
                 D2D1_ROUNDED_RECT toastRect = D2D1::RoundedRect(
-                    D2D1::RectF(static_cast<float>(kSidebarPadding), toastTop, static_cast<float>(sidebarWidth_ - kSidebarPadding), static_cast<float>(rc.bottom - 50)),
+                    D2D1::RectF(static_cast<float>(kSidebarPadding), toastTop, static_cast<float>(sidebarWidth_ - kSidebarPadding), clientH - 50.0f),
                     6.0f, 6.0f
                 );
                 brush->SetColor(ToD2DColor(theme.surfaceBg));
@@ -984,7 +985,7 @@ void BrowserWindow::OnPaint() {
             }
 
             // Bottom-left bar: Bookmark vector ribbon (idx 0) + Settings gear (idx 1)
-            float bottomY = static_cast<float>(rc.bottom - 42);
+            float bottomY = clientH - 42.0f;
             for (int b = 0; b < 2; ++b) {
                 float bx = static_cast<float>(kSidebarPadding + b * 38);
                 D2D1_RECT_F bRect = D2D1::RectF(bx, bottomY, bx + 32.0f, bottomY + 32.0f);
@@ -1176,7 +1177,7 @@ void BrowserWindow::OnLButtonDown(int pxX, int pxY) {
     // Bottom-left bar: Bookmark popup toggle (0) & Settings (1)
     RECT rc;
     GetClientRect(hwnd_, &rc);
-    int bottomY = rc.bottom - 42;
+    int bottomY = PxToDip(rc.bottom) - 42;
     if (sidebarVisible_ && y >= bottomY && y <= bottomY + 32) {
         for (int b = 0; b < 2; ++b) {
             int bx = kSidebarPadding + b * 38;
@@ -1372,7 +1373,7 @@ void BrowserWindow::OnMouseMove(int pxX, int pxY) {
 
     RECT rc;
     GetClientRect(hwnd_, &rc);
-    int bottomY = rc.bottom - 42;
+    int bottomY = PxToDip(rc.bottom) - 42;
     int bottomBtn = -1;
     if (sidebarVisible_ && y >= bottomY && y <= bottomY + 32) {
         for (int b = 0; b < 2; ++b) {
