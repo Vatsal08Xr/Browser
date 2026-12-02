@@ -118,27 +118,46 @@ bool SaveList(const wchar_t* filename, const std::vector<Entry>& list) {
 
 } // namespace
 
-void LoadBookmarks() { LoadList(L"bookmarks.json", g_bookmarks); }
+bool IsBookmarkableUrl(const std::wstring& url) {
+    if (url.empty()) return false;
+    if (url.rfind(L"about:", 0) == 0) return false;
+    if (url.rfind(L"data:", 0) == 0) return false;
+    if (url.rfind(L"search://", 0) == 0) return false;
+    return true;
+}
+
+void LoadBookmarks() {
+    LoadList(L"bookmarks.json", g_bookmarks);
+    std::erase_if(g_bookmarks, [](const Entry& e) { return !IsBookmarkableUrl(e.url); });
+}
 bool SaveBookmarks() { return SaveList(L"bookmarks.json", g_bookmarks); }
 
 bool IsBookmarked(const std::wstring& url) {
+    if (!IsBookmarkableUrl(url)) return false;
     for (const auto& b : g_bookmarks) {
         if (b.url == url) return true;
     }
     return false;
 }
 
-void ToggleBookmark(const std::wstring& url, const std::wstring& title) {
-    if (url.empty() || url == L"about:blank" || url == L"search://settings") return;
-    for (size_t i = 0; i < g_bookmarks.size(); ++i) {
-        if (g_bookmarks[i].url == url) {
-            g_bookmarks.erase(g_bookmarks.begin() + i);
-            SaveBookmarks();
-            return;
-        }
-    }
+void AddBookmark(const std::wstring& url, const std::wstring& title) {
+    if (!IsBookmarkableUrl(url) || IsBookmarked(url)) return;
     g_bookmarks.push_back({url, title.empty() ? url : title, static_cast<long long>(std::time(nullptr))});
     SaveBookmarks();
+}
+
+void RemoveBookmark(const std::wstring& url) {
+    std::erase_if(g_bookmarks, [&](const Entry& b) { return b.url == url; });
+    SaveBookmarks();
+}
+
+void ToggleBookmark(const std::wstring& url, const std::wstring& title) {
+    if (!IsBookmarkableUrl(url)) return;
+    if (IsBookmarked(url)) {
+        RemoveBookmark(url);
+    } else {
+        AddBookmark(url, title);
+    }
 }
 
 const std::vector<Entry>& GetBookmarks() { return g_bookmarks; }
@@ -147,7 +166,7 @@ void LoadHistory() { LoadList(L"history.json", g_history); }
 bool SaveHistory() { return SaveList(L"history.json", g_history); }
 
 void AddHistory(const std::wstring& url, const std::wstring& title) {
-    if (url.empty() || url == L"about:blank" || url.rfind(L"search://", 0) == 0) return;
+    if (!IsBookmarkableUrl(url)) return;
     if (!g_history.empty() && g_history.front().url == url) return;
     g_history.insert(g_history.begin(), {url, title.empty() ? url : title, static_cast<long long>(std::time(nullptr))});
     if (g_history.size() > 50) g_history.resize(50);

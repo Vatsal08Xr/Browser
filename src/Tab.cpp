@@ -3,6 +3,7 @@
 #include "ComCallback.h"
 #include "Design.h"
 #include "NewTabPage.h"
+#include "BookmarksPage.h"
 #include "HistoryPage.h"
 #include "Settings.h"
 #include "SettingsPage.h"
@@ -99,8 +100,12 @@ void Tab::EnsureWebView(
                                 isLoading_ = true;
                                 LPWSTR uri = nullptr;
                                 if (SUCCEEDED(args->get_Uri(&uri)) && uri) {
-                                    url_ = uri;
+                                    std::wstring next(uri);
                                     CoTaskMemFree(uri);
+                                    if (next.rfind(L"data:", 0) != 0 &&
+                                        !(next == L"about:blank" && url_.rfind(L"search://", 0) == 0)) {
+                                        url_ = next;
+                                    }
                                 }
                                 if (onStateChanged) onStateChanged(this);
                                 return S_OK;
@@ -115,9 +120,13 @@ void Tab::EnsureWebView(
                                 isLoading_ = false;
                                 LPWSTR uri = nullptr;
                                 if (SUCCEEDED(sender->get_Source(&uri)) && uri) {
-                                    url_ = uri;
+                                    std::wstring next(uri);
                                     CoTaskMemFree(uri);
-                                    Storage::AddHistory(url_, title_);
+                                    if (next.rfind(L"data:", 0) != 0 &&
+                                        !(next == L"about:blank" && url_.rfind(L"search://", 0) == 0)) {
+                                        url_ = next;
+                                        Storage::AddHistory(url_, title_);
+                                    }
                                 }
                                 if (onStateChanged) onStateChanged(this);
                                 return S_OK;
@@ -218,6 +227,10 @@ void Tab::EnsureWebView(
                                     if (msg == L"engine:google") Settings::SetSearchEngine(Settings::SearchEngine::Google);
                                     else if (msg == L"engine:bing") Settings::SetSearchEngine(Settings::SearchEngine::Bing);
                                     else if (msg == L"engine:duckduckgo") Settings::SetSearchEngine(Settings::SearchEngine::DuckDuckGo);
+                                    else if (msg.rfind(L"remove-bookmark:", 0) == 0) {
+                                        Storage::RemoveBookmark(msg.substr(16));
+                                        return S_OK;
+                                    }
                                     Settings::Save();
                                 }
                                 return S_OK;
@@ -287,6 +300,8 @@ void Tab::EnsureWebView(
                         webview_->NavigateToString(SettingsPage::GetHtml(Design::IsSystemDarkMode()).c_str());
                     } else if (url_ == L"search://history") {
                         webview_->NavigateToString(HistoryPage::GetHtml(Design::IsSystemDarkMode()).c_str());
+                    } else if (url_ == L"search://bookmarks") {
+                        webview_->NavigateToString(BookmarksPage::GetHtml(Design::IsSystemDarkMode()).c_str());
                     } else if (!url_.empty() && url_ != L"about:blank") {
                         webview_->Navigate(url_.c_str());
                     } else {
@@ -319,6 +334,8 @@ void Tab::Navigate(const std::wstring& url) {
             webview_->NavigateToString(SettingsPage::GetHtml(Design::IsSystemDarkMode()).c_str());
         } else if (url == L"search://history") {
             webview_->NavigateToString(HistoryPage::GetHtml(Design::IsSystemDarkMode()).c_str());
+        } else if (url == L"search://bookmarks") {
+            webview_->NavigateToString(BookmarksPage::GetHtml(Design::IsSystemDarkMode()).c_str());
         } else if (url.empty() || url == L"about:blank") {
             webview_->NavigateToString(NewTabPage::GetHtml(Design::IsSystemDarkMode()).c_str());
         } else {

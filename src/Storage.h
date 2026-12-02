@@ -13,8 +13,11 @@ struct Entry {
 
 void LoadBookmarks();
 bool SaveBookmarks();
+bool IsBookmarkableUrl(const std::wstring& url);
 bool IsBookmarked(const std::wstring& url);
 void ToggleBookmark(const std::wstring& url, const std::wstring& title);
+void AddBookmark(const std::wstring& url, const std::wstring& title);
+void RemoveBookmark(const std::wstring& url);
 const std::vector<Entry>& GetBookmarks();
 
 void LoadHistory();

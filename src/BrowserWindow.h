@@ -39,6 +39,8 @@ private:
     void InitDirect2D();
     void DiscardDeviceResources();
     void EnsureRenderTarget();
+    void DrawBookmarkRibbon(ID2D1SolidColorBrush* brush, float cx, float cy, bool filled, D2D1_COLOR_F color);
+    D2D1_RECT_F GetBookmarkPopupRect(const RECT& rc) const;
     static D2D1_COLOR_F ToD2DColor(COLORREF c, float alpha = 1.0f);
 
     void InitWebViewEnvironment();
@@ -78,6 +80,7 @@ private:
     int pressedNavBtn_ = -1;
     int hoveredBottomBtn_ = -1; // 0=Bookmarks, 1=Settings
     bool bookmarksPanelOpen_ = false;
+    int hoveredPopupItem_ = -1;
     int draggingTabIndex_ = -1;
     int dragStartY_ = 0;
     bool isDragging_ = false;
