@@ -310,6 +310,42 @@ void Tab::EnsureWebView(
                         );
                     }
 
+                    // 6. Custom Context Menu (ICoreWebView2_11)
+                    ComPtr<ICoreWebView2_11> webview11;
+                    if (SUCCEEDED(webview_->QueryInterface(IID_ICoreWebView2_11, reinterpret_cast<void**>(webview11.GetAddressOf()))) && webview11) {
+                        EventRegistrationToken ctxToken;
+                        webview11->add_ContextMenuRequested(
+                        MakeCallback<ICoreWebView2ContextMenuRequestedEventHandler>(
+                            [this, parentHwnd](ICoreWebView2*, ICoreWebView2ContextMenuRequestedEventArgs* args) -> HRESULT {
+                                args->put_Handled(TRUE);
+                                POINT pt = {};
+                                GetCursorPos(&pt);
+                                HMENU menu = CreatePopupMenu();
+                                AppendMenuW(menu, CanGoBack() ? MF_STRING : (MF_STRING | MF_GRAYED), 1, L"Back");
+                                AppendMenuW(menu, CanGoForward() ? MF_STRING : (MF_STRING | MF_GRAYED), 2, L"Forward");
+                                AppendMenuW(menu, MF_STRING, 3, L"Reload");
+                                AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+                                AppendMenuW(menu, MF_STRING, 4, L"Copy");
+                                AppendMenuW(menu, MF_STRING, 5, L"Paste");
+                                AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+                                AppendMenuW(menu, MF_STRING, 6, L"Inspect Element");
+
+                                int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, parentHwnd, nullptr);
+                                DestroyMenu(menu);
+
+                                if (cmd == 1) GoBack();
+                                else if (cmd == 2) GoForward();
+                                else if (cmd == 3) Reload();
+                                else if (cmd == 4) webview_->ExecuteScript(L"document.execCommand('copy');", nullptr);
+                                else if (cmd == 5) webview_->ExecuteScript(L"document.execCommand('paste');", nullptr);
+                                else if (cmd == 6) webview_->OpenDevToolsWindow();
+                                return S_OK;
+                            }
+                        ).Get(),
+                        &ctxToken
+                    );
+                    }
+
                     if (url_ == L"search://settings") {
                         webview_->NavigateToString(SettingsPage::GetHtml(Design::IsSystemDarkMode()).c_str());
                     } else if (url_ == L"search://history") {

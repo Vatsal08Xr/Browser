@@ -9,6 +9,7 @@
 #include <vector>
 #include <cstdint>
 #include "Tab.h"
+#include "Storage.h"
 
 class BrowserWindow {
 public:
@@ -39,6 +40,7 @@ private:
     void InitDirect2D();
     void DiscardDeviceResources();
     void EnsureRenderTarget();
+    void UpdateAutocomplete();
     void DrawBookmarkRibbon(ID2D1SolidColorBrush* brush, float cx, float cy, bool filled, D2D1_COLOR_F color);
     D2D1_RECT_F GetBookmarkPopupRect(const RECT& rc) const;
     static D2D1_COLOR_F ToD2DColor(COLORREF c, float alpha = 1.0f);
@@ -88,6 +90,10 @@ private:
     int dragCurrentY_ = 0;
     bool isDragging_ = false;
     bool findOpen_ = false;
+
+    std::vector<float> tabHoverAlpha_;
+    std::vector<Storage::Entry> autocompleteItems_;
+    int autocompleteIndex_ = -1;
 
     std::wstring currentUrl_;
     std::wstring toastText_;

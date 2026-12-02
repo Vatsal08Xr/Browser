@@ -8,12 +8,14 @@
 #include <commctrl.h>
 #include <dwmapi.h>
 #include <shlobj.h>
+#include <algorithm>
 
 namespace {
 constexpr wchar_t kWindowClass[] = L"SearchBrowserWindow";
 constexpr int kOmniboxId = 1001;
 constexpr int kFindBoxId = 1002;
 constexpr UINT_PTR kToastTimerId = 1;
+constexpr UINT_PTR kHoverTimerId = 2;
 constexpr int kSidebarPadding = 12;
 constexpr int kNavRowTop = 10;
 constexpr int kNavBtnSize = 32;
@@ -84,7 +86,15 @@ LRESULT CALLBACK BrowserWindow::OmniboxProc(
 ) {
     auto* self = reinterpret_cast<BrowserWindow*>(dwRefData);
     if (msg == WM_SETFOCUS || msg == WM_KILLFOCUS) {
-        if (self) InvalidateRect(self->hwnd_, nullptr, FALSE);
+        if (self) {
+            if (msg == WM_KILLFOCUS) {
+                self->autocompleteItems_.clear();
+                self->autocompleteIndex_ = -1;
+            } else {
+                self->UpdateAutocomplete();
+            }
+            InvalidateRect(self->hwnd_, nullptr, FALSE);
+        }
     }
     if (msg == WM_CHAR) {
         if (wParam == 0x7F || (wParam < 32 && wParam != VK_BACK && wParam != VK_RETURN)) {
@@ -120,13 +130,32 @@ LRESULT CALLBACK BrowserWindow::OmniboxProc(
                 }
             }
         }
+        if (wParam == VK_UP || wParam == VK_DOWN) {
+            if (self && !self->autocompleteItems_.empty()) {
+                int n = static_cast<int>(self->autocompleteItems_.size());
+                if (wParam == VK_DOWN) {
+                    self->autocompleteIndex_ = (self->autocompleteIndex_ + 1) % n;
+                } else {
+                    self->autocompleteIndex_ = (self->autocompleteIndex_ <= 0) ? (n - 1) : (self->autocompleteIndex_ - 1);
+                }
+                InvalidateRect(self->hwnd_, nullptr, FALSE);
+                return 0;
+            }
+        }
         if (wParam == VK_RETURN) {
-            int len = GetWindowTextLengthW(hwnd);
-            std::wstring text(len, L'\0');
-            GetWindowTextW(hwnd, text.data(), len + 1);
-            std::wstring url = Omnibox::ResolveInput(text);
-
+            std::wstring url;
+            if (self && self->autocompleteIndex_ >= 0 &&
+                static_cast<size_t>(self->autocompleteIndex_) < self->autocompleteItems_.size()) {
+                url = self->autocompleteItems_[self->autocompleteIndex_].url;
+            } else {
+                int len = GetWindowTextLengthW(hwnd);
+                std::wstring text(len, L'\0');
+                GetWindowTextW(hwnd, text.data(), len + 1);
+                url = Omnibox::ResolveInput(text);
+            }
             if (self && !self->tabs_.empty()) {
+                self->autocompleteItems_.clear();
+                self->autocompleteIndex_ = -1;
                 self->tabs_[self->activeTabIndex_]->Navigate(url);
                 SetFocus(self->hwnd_);
             }
@@ -186,6 +215,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
         case WM_COMMAND:
             if (HIWORD(wParam) == EN_CHANGE && LOWORD(wParam) == kOmniboxId) {
+                UpdateAutocomplete();
                 InvalidateRect(hwnd_, nullptr, FALSE);
             }
             return 0;
@@ -197,6 +227,21 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
                 KillTimer(hwnd_, kToastTimerId);
                 toastText_.clear();
                 InvalidateRect(hwnd_, nullptr, FALSE);
+            } else if (wParam == kHoverTimerId) {
+                bool animating = false;
+                tabHoverAlpha_.resize(tabs_.size(), 0.0f);
+                for (size_t i = 0; i < tabs_.size(); ++i) {
+                    float target = (static_cast<int>(i) == hoveredTabIndex_) ? 1.0f : 0.0f;
+                    if (std::abs(tabHoverAlpha_[i] - target) > 0.01f) {
+                        tabHoverAlpha_[i] += (target - tabHoverAlpha_[i]) * 0.25f;
+                        animating = true;
+                    } else {
+                        tabHoverAlpha_[i] = target;
+                    }
+                }
+                if (!animating) KillTimer(hwnd_, kHoverTimerId);
+                RECT listArea = {0, kTabListTop, sidebarWidth_, kTabListTop + static_cast<int>(tabs_.size()) * (kTabHeight + kTabGap) + 60};
+                InvalidateRect(hwnd_, &listArea, FALSE);
             }
             return 0;
         case WM_CTLCOLOREDIT: {
@@ -566,6 +611,33 @@ D2D1_RECT_F BrowserWindow::GetBookmarkPopupRect(const RECT& rc) const {
     );
 }
 
+void BrowserWindow::UpdateAutocomplete() {
+    autocompleteItems_.clear();
+    autocompleteIndex_ = -1;
+    if (!omnibox_ || GetFocus() != omnibox_) return;
+    int len = GetWindowTextLengthW(omnibox_);
+    if (len <= 0) return;
+    std::wstring q(len, L'\0');
+    GetWindowTextW(omnibox_, q.data(), len + 1);
+    std::transform(q.begin(), q.end(), q.begin(), ::towlower);
+
+    auto match = [&](const Storage::Entry& e) {
+        std::wstring u = e.url, t = e.title;
+        std::transform(u.begin(), u.end(), u.begin(), ::towlower);
+        std::transform(t.begin(), t.end(), t.begin(), ::towlower);
+        return u.find(q) != std::wstring::npos || t.find(q) != std::wstring::npos;
+    };
+
+    for (const auto& b : Storage::GetBookmarks()) {
+        if (match(b)) autocompleteItems_.push_back(b);
+        if (autocompleteItems_.size() >= 5) return;
+    }
+    for (const auto& h : Storage::GetHistory()) {
+        if (match(h)) autocompleteItems_.push_back(h);
+        if (autocompleteItems_.size() >= 5) return;
+    }
+}
+
 void BrowserWindow::OnPaint() {
     PAINTSTRUCT ps;
     BeginPaint(hwnd_, &ps);
@@ -647,11 +719,55 @@ void BrowserWindow::OnPaint() {
                 renderTarget_->DrawText(L"×", 1, iconFormat_.Get(), clearRect, brush.Get());
             }
 
-            // Tabs (draw non-dragged tabs first, then dragged ghost following cursor)
+            // Count pinned tabs
+            size_t pinnedCount = 0;
+            for (const auto& t : tabs_) if (t->IsPinned()) ++pinnedCount;
+            float regularTop = static_cast<float>(kTabListTop) + (pinnedCount > 0 ? 52.0f : 0.0f);
+
+            // Draw pinned tabs as 40x40 squares in a row
+            for (size_t i = 0; i < pinnedCount; ++i) {
+                float px = static_cast<float>(kSidebarPadding + static_cast<int>(i) * 44);
+                float py = static_cast<float>(kTabListTop);
+                D2D1_ROUNDED_RECT pRect = D2D1::RoundedRect(D2D1::RectF(px, py, px + 40.0f, py + 40.0f), 8.0f, 8.0f);
+                if (i == activeTabIndex_) {
+                    brush->SetColor(ToD2DColor(theme.activeTabBg));
+                    renderTarget_->FillRoundedRectangle(pRect, brush.Get());
+                } else {
+                    float ha = (i < tabHoverAlpha_.size()) ? tabHoverAlpha_[i] : (static_cast<int>(i) == hoveredTabIndex_ ? 1.0f : 0.0f);
+                    if (ha > 0.01f) {
+                        brush->SetColor(ToD2DColor(theme.hoverTabBg, ha));
+                        renderTarget_->FillRoundedRectangle(pRect, brush.Get());
+                    }
+                }
+                if (tabs_[i]->HasFavicon()) {
+                    Microsoft::WRL::ComPtr<ID2D1Bitmap> bmp;
+                    D2D1_BITMAP_PROPERTIES props = D2D1::BitmapProperties(
+                        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)
+                    );
+                    if (SUCCEEDED(renderTarget_->CreateBitmap(
+                            D2D1::SizeU(tabs_[i]->FaviconWidth(), tabs_[i]->FaviconHeight()),
+                            tabs_[i]->FaviconPixels().data(),
+                            tabs_[i]->FaviconWidth() * 4,
+                            &props,
+                            bmp.GetAddressOf())) && bmp) {
+                        D2D1_RECT_F favRect = D2D1::RectF(px + 12.0f, py + 12.0f, px + 28.0f, py + 28.0f);
+                        renderTarget_->DrawBitmap(bmp.Get(), favRect);
+                    }
+                }
+            }
+            if (pinnedCount > 0) {
+                brush->SetColor(ToD2DColor(theme.border));
+                renderTarget_->DrawLine(
+                    D2D1::Point2F(static_cast<float>(kSidebarPadding), regularTop - 6.0f),
+                    D2D1::Point2F(static_cast<float>(sidebarWidth_ - kSidebarPadding), regularTop - 6.0f),
+                    brush.Get(), 1.0f
+                );
+            }
+
+            // Tabs (draw non-dragged regular tabs first, then dragged ghost following cursor)
             auto drawTab = [&](size_t i, float opacity, float overrideTop = -1.0f) {
-                bool pinned = tabs_[i]->IsPinned();
-                float h = pinned ? 28.0f : static_cast<float>(kTabHeight);
-                float top = (overrideTop >= 0.0f) ? overrideTop : static_cast<float>(kTabListTop + static_cast<int>(i) * (kTabHeight + kTabGap));
+                float h = static_cast<float>(kTabHeight);
+                float top = (overrideTop >= 0.0f) ? overrideTop : (regularTop + static_cast<int>(i - pinnedCount) * (kTabHeight + kTabGap));
                 D2D1_ROUNDED_RECT tabRect = D2D1::RoundedRect(
                     D2D1::RectF(
                         static_cast<float>(kSidebarPadding),
@@ -665,9 +781,12 @@ void BrowserWindow::OnPaint() {
                 if (i == activeTabIndex_) {
                     brush->SetColor(ToD2DColor(theme.activeTabBg, opacity));
                     renderTarget_->FillRoundedRectangle(tabRect, brush.Get());
-                } else if (static_cast<int>(i) == hoveredTabIndex_) {
-                    brush->SetColor(ToD2DColor(theme.hoverTabBg, opacity));
-                    renderTarget_->FillRoundedRectangle(tabRect, brush.Get());
+                } else {
+                    float ha = (i < tabHoverAlpha_.size()) ? tabHoverAlpha_[i] : (static_cast<int>(i) == hoveredTabIndex_ ? 1.0f : 0.0f);
+                    if (ha > 0.01f) {
+                        brush->SetColor(ToD2DColor(theme.hoverTabBg, opacity * ha));
+                        renderTarget_->FillRoundedRectangle(tabRect, brush.Get());
+                    }
                 }
 
                 float textLeft = tabRect.rect.left + 12.0f;
@@ -694,7 +813,7 @@ void BrowserWindow::OnPaint() {
                     }
                 }
 
-                if (textFormat_ && !pinned) {
+                if (textFormat_) {
                     brush->SetColor(ToD2DColor(i == activeTabIndex_ ? theme.textPrimary : theme.textSecondary, opacity));
                     std::wstring title = tabs_[i]->Title().empty() ? tabs_[i]->Url() : tabs_[i]->Title();
                     D2D1_RECT_F textRect = D2D1::RectF(
@@ -712,7 +831,7 @@ void BrowserWindow::OnPaint() {
                     );
                 }
 
-                if ((static_cast<int>(i) == hoveredTabIndex_ || i == activeTabIndex_) && iconFormat_ && !pinned) {
+                if ((static_cast<int>(i) == hoveredTabIndex_ || i == activeTabIndex_) && iconFormat_) {
                     brush->SetColor(ToD2DColor(theme.textSecondary, opacity));
                     D2D1_RECT_F closeRect = D2D1::RectF(
                         tabRect.rect.right - 26.0f,
@@ -724,13 +843,37 @@ void BrowserWindow::OnPaint() {
                 }
             };
 
-            for (size_t i = 0; i < tabs_.size(); ++i) {
+            for (size_t i = pinnedCount; i < tabs_.size(); ++i) {
                 if (isDragging_ && static_cast<int>(i) == draggingTabIndex_) continue;
                 drawTab(i, 1.0f);
             }
             if (isDragging_ && draggingTabIndex_ >= 0 && static_cast<size_t>(draggingTabIndex_) < tabs_.size()) {
                 float ghostTop = static_cast<float>(dragCurrentY_ - kTabHeight / 2);
                 drawTab(static_cast<size_t>(draggingTabIndex_), 0.75f, ghostTop);
+            }
+
+            // Omnibox Autocomplete dropdown
+            if (!autocompleteItems_.empty() && textFormat_) {
+                float acTop = static_cast<float>(kOmniboxTop + kOmniboxHeight + 4);
+                float acH = static_cast<float>(autocompleteItems_.size() * 30 + 8);
+                D2D1_ROUNDED_RECT acBg = D2D1::RoundedRect(
+                    D2D1::RectF(static_cast<float>(kSidebarPadding), acTop, static_cast<float>(sidebarWidth_ - kSidebarPadding), acTop + acH),
+                    8.0f, 8.0f
+                );
+                brush->SetColor(ToD2DColor(theme.surfaceBg));
+                renderTarget_->FillRoundedRectangle(acBg, brush.Get());
+                brush->SetColor(ToD2DColor(theme.border));
+                renderTarget_->DrawRoundedRectangle(acBg, brush.Get(), 1.0f);
+                for (size_t i = 0; i < autocompleteItems_.size(); ++i) {
+                    D2D1_RECT_F r = D2D1::RectF(acBg.rect.left + 6, acTop + 4 + i * 30.0f, acBg.rect.right - 6, acTop + 4 + (i + 1) * 30.0f);
+                    if (static_cast<int>(i) == autocompleteIndex_) {
+                        brush->SetColor(ToD2DColor(theme.hoverTabBg));
+                        renderTarget_->FillRoundedRectangle(D2D1::RoundedRect(r, 4.0f, 4.0f), brush.Get());
+                    }
+                    brush->SetColor(ToD2DColor(theme.textPrimary));
+                    const std::wstring& lbl = autocompleteItems_[i].title.empty() ? autocompleteItems_[i].url : autocompleteItems_[i].title;
+                    renderTarget_->DrawText(lbl.c_str(), static_cast<UINT32>(lbl.size()), textFormat_.Get(), D2D1::RectF(r.left + 8, r.top, r.right - 8, r.bottom), brush.Get());
+                }
             }
 
             // Find in Page bar
@@ -912,10 +1055,21 @@ void BrowserWindow::OnPaint() {
 int BrowserWindow::TabIndexAt(int x, int y) const {
     if (!sidebarVisible_ || x < kSidebarPadding || x > sidebarWidth_ - kSidebarPadding) return -1;
     if (y < kTabListTop) return -1;
-    int idx = (y - kTabListTop) / (kTabHeight + 4);
-    if (idx >= 0 && static_cast<size_t>(idx) < tabs_.size()) {
-        int top = kTabListTop + idx * (kTabHeight + 4);
-        if (y <= top + kTabHeight) return idx;
+
+    size_t pinnedCount = 0;
+    for (const auto& t : tabs_) if (t->IsPinned()) ++pinnedCount;
+    if (pinnedCount > 0 && y < kTabListTop + 40) {
+        int pIdx = (x - kSidebarPadding) / 44;
+        if (pIdx >= 0 && static_cast<size_t>(pIdx) < pinnedCount) return pIdx;
+        return -1;
+    }
+
+    int regularTop = kTabListTop + (pinnedCount > 0 ? 52 : 0);
+    if (y < regularTop) return -1;
+    int idx = (y - regularTop) / (kTabHeight + kTabGap);
+    if (idx >= 0 && pinnedCount + static_cast<size_t>(idx) < tabs_.size()) {
+        int top = regularTop + idx * (kTabHeight + kTabGap);
+        if (y <= top + kTabHeight) return static_cast<int>(pinnedCount) + idx;
     }
     return -1;
 }
@@ -1237,8 +1391,7 @@ void BrowserWindow::OnMouseMove(int x, int y) {
     }
     if (idx != hoveredTabIndex_) {
         hoveredTabIndex_ = idx;
-        RECT listArea = {0, kTabListTop, sidebarWidth_, bottomY};
-        InvalidateRect(hwnd_, &listArea, FALSE);
+        SetTimer(hwnd_, kHoverTimerId, 16, nullptr);
     }
 }
 
