@@ -109,6 +109,7 @@ private:
     std::wstring currentUrl_;
     std::wstring toastText_;
     std::wstring dlFilename_;
+    std::wstring dlFilePath_;
     INT64 dlReceived_ = 0;
     INT64 dlTotal_ = 0;
     bool dlActive_ = false;

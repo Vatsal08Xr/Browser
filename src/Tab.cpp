@@ -10,6 +10,7 @@
 #include "Storage.h"
 #include <wincodec.h>
 #include <wincred.h>
+#include <shellapi.h>
 
 using Microsoft::WRL::ComPtr;
 
@@ -30,7 +31,7 @@ void Tab::EnsureWebView(
     const RECT& bounds,
     std::function<void(Tab*)> onStateChanged,
     std::function<bool(UINT vk, bool ctrl, bool alt)> onAccelerator,
-    std::function<void(const std::wstring&, INT64, INT64, bool)> onDownload
+    std::function<void(const std::wstring&, const std::wstring&, INT64, INT64, bool)> onDownload
 ) {
     if (controller_ || isInitializing_ || !env) return;
     isInitializing_ = true;
@@ -264,6 +265,10 @@ void Tab::EnsureWebView(
                                     else if (msg == L"startup:continue") Settings::SetStartupMode(Settings::StartupMode::ContinueSession);
                                     else if (msg == L"startup:url") Settings::SetStartupMode(Settings::StartupMode::SpecificUrl);
                                     else if (msg.rfind(L"startupUrl:", 0) == 0) Settings::SetStartupUrl(msg.substr(11));
+                                    else if (msg == L"open-default-apps") {
+                                        ShellExecuteW(parentHwnd, L"open", L"ms-settings:defaultapps", nullptr, nullptr, SW_SHOWNORMAL);
+                                        return S_OK;
+                                    }
                                     else if (msg.rfind(L"remove-bookmark:", 0) == 0) {
                                         Storage::RemoveBookmark(msg.substr(16));
                                         return S_OK;
@@ -312,25 +317,26 @@ void Tab::EnsureWebView(
                                     if (FAILED(args->get_DownloadOperation(&op)) || !op) return S_OK;
 
                                     std::wstring filename = L"Downloading...";
+                                    std::wstring fullPath;
                                     LPWSTR path = nullptr;
                                     if (SUCCEEDED(op->get_ResultFilePath(&path)) && path) {
-                                        std::wstring full(path);
+                                        fullPath = path;
                                         CoTaskMemFree(path);
-                                        size_t slash = full.find_last_of(L"\\/");
-                                        filename = (slash != std::wstring::npos) ? full.substr(slash + 1) : full;
+                                        size_t slash = fullPath.find_last_of(L"\\/");
+                                        filename = (slash != std::wstring::npos) ? fullPath.substr(slash + 1) : fullPath;
                                     }
                                     INT64 total = 0;
                                     op->get_TotalBytesToReceive(&total);
-                                    onDownload(filename, 0, total, false);
+                                    onDownload(filename, fullPath, 0, total, false);
 
                                     EventRegistrationToken t1, t2;
                                     op->add_BytesReceivedChanged(
                                         MakeCallback<ICoreWebView2BytesReceivedChangedEventHandler>(
-                                            [op, filename, onDownload](ICoreWebView2DownloadOperation*, IUnknown*) -> HRESULT {
+                                            [op, filename, fullPath, onDownload](ICoreWebView2DownloadOperation*, IUnknown*) -> HRESULT {
                                                 INT64 rec = 0, tot = 0;
                                                 op->get_BytesReceived(&rec);
                                                 op->get_TotalBytesToReceive(&tot);
-                                                onDownload(filename, rec, tot, false);
+                                                onDownload(filename, fullPath, rec, tot, false);
                                                 return S_OK;
                                             }
                                         ).Get(),
@@ -338,13 +344,13 @@ void Tab::EnsureWebView(
                                     );
                                     op->add_StateChanged(
                                         MakeCallback<ICoreWebView2StateChangedEventHandler>(
-                                            [op, filename, onDownload](ICoreWebView2DownloadOperation*, IUnknown*) -> HRESULT {
+                                            [op, filename, fullPath, onDownload](ICoreWebView2DownloadOperation*, IUnknown*) -> HRESULT {
                                                 COREWEBVIEW2_DOWNLOAD_STATE st;
                                                 if (SUCCEEDED(op->get_State(&st)) && st != COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS) {
                                                     INT64 rec = 0, tot = 0;
                                                     op->get_BytesReceived(&rec);
                                                     op->get_TotalBytesToReceive(&tot);
-                                                    onDownload(filename, rec, tot, true);
+                                                    onDownload(filename, fullPath, rec, tot, true);
                                                 }
                                                 return S_OK;
                                             }
@@ -392,6 +398,24 @@ void Tab::EnsureWebView(
                         ).Get(),
                         &ctxToken
                     );
+                    }
+
+                    // 7. Audio playing indicator (ICoreWebView2_8)
+                    ComPtr<ICoreWebView2_8> webview8;
+                    if (SUCCEEDED(webview_->QueryInterface(IID_ICoreWebView2_8, reinterpret_cast<void**>(webview8.GetAddressOf()))) && webview8) {
+                        EventRegistrationToken audToken;
+                        webview8->add_IsDocumentPlayingAudioChanged(
+                            MakeCallback<ICoreWebView2IsDocumentPlayingAudioChangedEventHandler>(
+                                [this, webview8, onStateChanged](ICoreWebView2*, IUnknown*) -> HRESULT {
+                                    BOOL playing = FALSE;
+                                    webview8->get_IsDocumentPlayingAudio(&playing);
+                                    isPlayingAudio_ = (playing == TRUE);
+                                    if (onStateChanged) onStateChanged(this);
+                                    return S_OK;
+                                }
+                            ).Get(),
+                            &audToken
+                        );
                     }
 
                     if (url_ == L"search://settings") {
@@ -509,5 +533,14 @@ void Tab::SetRasterizationScale(double scale) {
     if (SUCCEEDED(controller_->QueryInterface(IID_ICoreWebView2Controller3, reinterpret_cast<void**>(ctrl3.GetAddressOf()))) && ctrl3) {
         ctrl3->put_ShouldDetectMonitorScaleChanges(TRUE);
         ctrl3->put_RasterizationScale(scale);
+    }
+}
+
+void Tab::ToggleMute() {
+    if (!webview_) return;
+    ComPtr<ICoreWebView2_8> webview8;
+    if (SUCCEEDED(webview_->QueryInterface(IID_ICoreWebView2_8, reinterpret_cast<void**>(webview8.GetAddressOf()))) && webview8) {
+        isMuted_ = !isMuted_;
+        webview8->put_IsMuted(isMuted_ ? TRUE : FALSE);
     }
 }

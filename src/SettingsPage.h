@@ -70,6 +70,11 @@ inline std::wstring GetHtml(bool dark) {
         L"oninput=\"post('startupUrl:'+this.value)\" "
         L"onkeydown=\"if(event.key==='Enter'){event.preventDefault();post('startupUrl:'+this.value);this.blur();}\">"
         L"</div></div>"
+        L"<div class='group'><div class='row'>"
+        L"<div><div class='label'>Default Browser</div><div class='sub'>Make Search your default web browser</div></div>"
+        L"<button onclick=\"window.chrome.webview.postMessage('open-default-apps')\" "
+        L"style='padding:8px 14px;border-radius:6px;border:1px solid "; html += border; html += L";background:"; html += bg; html += L";color:"; html += fg; html += L";cursor:pointer;font-size:13px;'>Set as Default Browser</button>"
+        L"</div></div>"
         L"<div id='st' class='status'>Saved</div>"
         L"<script>function post(m){window.chrome.webview.postMessage(m);var s=document.getElementById('st');s.style.opacity=1;setTimeout(()=>s.style.opacity=0,1500);}</script>"
         L"</div></body></html>";

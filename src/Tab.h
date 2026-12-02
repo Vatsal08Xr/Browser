@@ -19,6 +19,9 @@ public:
     bool IsLoaded() const { return controller_ != nullptr; }
     bool IsLoading() const { return isLoading_; }
     bool IsPinned() const { return isPinned_; }
+    bool IsPlayingAudio() const { return isPlayingAudio_; }
+    bool IsMuted() const { return isMuted_; }
+    void ToggleMute();
 
     void SetTitle(const std::wstring& title) { title_ = title; }
     void SetUrl(const std::wstring& url) { url_ = url; }
@@ -31,7 +34,7 @@ public:
         const RECT& bounds,
         std::function<void(Tab*)> onStateChanged,
         std::function<bool(UINT vk, bool ctrl, bool alt)> onAccelerator = nullptr,
-        std::function<void(const std::wstring&, INT64, INT64, bool)> onDownload = nullptr
+        std::function<void(const std::wstring&, const std::wstring&, INT64, INT64, bool)> onDownload = nullptr
     );
 
     void SetBounds(const RECT& bounds);
@@ -64,6 +67,8 @@ private:
     bool isInitializing_ = false;
     bool isVisible_ = false;
     bool isPinned_ = false;
+    bool isPlayingAudio_ = false;
+    bool isMuted_ = false;
 
     std::vector<BYTE> faviconPixels_;
     UINT faviconW_ = 0;

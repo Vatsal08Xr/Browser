@@ -8,6 +8,7 @@
 #include <commctrl.h>
 #include <dwmapi.h>
 #include <shlobj.h>
+#include <shellapi.h>
 #include <algorithm>
 #include <unordered_set>
 
@@ -416,8 +417,9 @@ void BrowserWindow::InitWebViewEnvironment() {
                         [this](UINT vk, bool ctrl, bool alt) {
                             return HandleShortcut(vk, ctrl, alt);
                         },
-                        [this](const std::wstring& fn, INT64 rec, INT64 tot, bool done) {
+                        [this](const std::wstring& fn, const std::wstring& fp, INT64 rec, INT64 tot, bool done) {
                             dlFilename_ = fn;
+                            dlFilePath_ = fp;
                             dlReceived_ = rec;
                             dlTotal_ = tot;
                             dlActive_ = !done;
@@ -482,8 +484,9 @@ void BrowserWindow::SwitchToTab(size_t index) {
             [this](UINT vk, bool ctrl, bool alt) {
                 return HandleShortcut(vk, ctrl, alt);
             },
-            [this](const std::wstring& fn, INT64 rec, INT64 tot, bool done) {
+            [this](const std::wstring& fn, const std::wstring& fp, INT64 rec, INT64 tot, bool done) {
                 dlFilename_ = fn;
+                dlFilePath_ = fp;
                 dlReceived_ = rec;
                 dlTotal_ = tot;
                 dlActive_ = !done;
@@ -999,6 +1002,18 @@ void BrowserWindow::OnPaint() {
                     );
                 }
 
+                if ((tabs_[i]->IsPlayingAudio() || tabs_[i]->IsMuted()) && fluentIconFormat_) {
+                    brush->SetColor(ToD2DColor(tabs_[i]->IsMuted() ? theme.textSecondary : theme.accent, opacity));
+                    D2D1_RECT_F spkRect = D2D1::RectF(
+                        tabRect.rect.right - 46.0f,
+                        tabRect.rect.top,
+                        tabRect.rect.right - 26.0f,
+                        tabRect.rect.bottom
+                    );
+                    const wchar_t* spk = tabs_[i]->IsMuted() ? L"\uE74F" : L"\uE767";
+                    renderTarget_->DrawText(spk, 1, fluentIconFormat_.Get(), spkRect, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                }
+
                 if ((static_cast<int>(i) == hoveredTabIndex_ || i == activeTabIndex_) && iconFormat_) {
                     brush->SetColor(ToD2DColor(theme.textSecondary, opacity));
                     D2D1_RECT_F closeRect = D2D1::RectF(
@@ -1283,8 +1298,22 @@ void BrowserWindow::OnLButtonDown(int pxX, int pxY) {
         }
     }
 
+    // Click on completed Download toast to open the file
+    if (!dlActive_ && !dlFilePath_.empty() && sidebarVisible_ &&
+        y >= PxToDip(rc.bottom) - 82 && y <= PxToDip(rc.bottom) - 50 &&
+        x >= kSidebarPadding && x <= sidebarWidth_ - kSidebarPadding) {
+        ShellExecuteW(hwnd_, L"open", dlFilePath_.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        return;
+    }
+
     int idx = TabIndexAt(x, y);
     if (idx >= 0) {
+        if ((tabs_[idx]->IsPlayingAudio() || tabs_[idx]->IsMuted()) &&
+            x >= sidebarWidth_ - kSidebarPadding - 46 && x < sidebarWidth_ - kSidebarPadding - 26) {
+            tabs_[idx]->ToggleMute();
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return;
+        }
         if (IsCloseButtonAt(x, y, static_cast<size_t>(idx))) {
             CloseTab(static_cast<size_t>(idx));
         } else {
