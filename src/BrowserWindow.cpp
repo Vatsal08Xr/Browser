@@ -432,6 +432,14 @@ void BrowserWindow::InitWebViewEnvironment() {
 }
 
 void BrowserWindow::CreateTab(const std::wstring& url, bool activate) {
+    if (url.rfind(L"search://", 0) == 0) {
+        for (size_t i = 0; i < tabs_.size(); ++i) {
+            if (tabs_[i]->Url() == url) {
+                SwitchToTab(i);
+                return;
+            }
+        }
+    }
     auto tab = std::make_unique<Tab>(nextTabId_++, url);
     tabs_.push_back(std::move(tab));
     if (activate) {
@@ -958,6 +966,19 @@ void BrowserWindow::OnPaint() {
                         renderTarget_->DrawBitmap(bmp.Get(), favRect, opacity);
                         textLeft = tabRect.rect.left + 32.0f;
                     }
+                } else if (tabs_[i]->Url().rfind(L"search://", 0) == 0) {
+                    const auto& u = tabs_[i]->Url();
+                    float cx = tabRect.rect.left + 18.0f;
+                    float cy = tabRect.rect.top + h * 0.5f;
+                    if (u == L"search://bookmarks") {
+                        DrawBookmarkRibbon(brush.Get(), cx, cy, false, ToD2DColor(theme.textSecondary, opacity));
+                    } else if (fluentIconFormat_) {
+                        const wchar_t* glyph = (u == L"search://settings") ? L"\uE713" : L"\uE81C";
+                        brush->SetColor(ToD2DColor(theme.textSecondary, opacity));
+                        D2D1_RECT_F iconRc = D2D1::RectF(tabRect.rect.left + 8.0f, tabRect.rect.top, tabRect.rect.left + 28.0f, tabRect.rect.bottom);
+                        renderTarget_->DrawText(glyph, 1, fluentIconFormat_.Get(), iconRc, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                    }
+                    textLeft = tabRect.rect.left + 32.0f;
                 }
 
                 if (textFormat_) {
