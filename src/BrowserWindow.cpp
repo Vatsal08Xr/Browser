@@ -1059,22 +1059,6 @@ void BrowserWindow::OnPaint() {
                 }
             }
 
-            // Find in Page bar
-            if (findOpen_) {
-                D2D1_ROUNDED_RECT findBg = D2D1::RoundedRect(
-                    D2D1::RectF(static_cast<float>(kSidebarPadding), static_cast<float>(kTabListTop - 2), static_cast<float>(sidebarWidth_ - kSidebarPadding), static_cast<float>(kTabListTop + 28)),
-                    6.0f, 6.0f
-                );
-                brush->SetColor(ToD2DColor(theme.surfaceBg));
-                renderTarget_->FillRoundedRectangle(findBg, brush.Get());
-                if (iconFormat_) {
-                    brush->SetColor(ToD2DColor(theme.textSecondary));
-                    renderTarget_->DrawText(L"↑", 1, iconFormat_.Get(), D2D1::RectF(findBg.rect.right - 66, findBg.rect.top, findBg.rect.right - 44, findBg.rect.bottom), brush.Get());
-                    renderTarget_->DrawText(L"↓", 1, iconFormat_.Get(), D2D1::RectF(findBg.rect.right - 44, findBg.rect.top, findBg.rect.right - 22, findBg.rect.bottom), brush.Get());
-                    renderTarget_->DrawText(L"×", 1, iconFormat_.Get(), D2D1::RectF(findBg.rect.right - 22, findBg.rect.top, findBg.rect.right, findBg.rect.bottom), brush.Get());
-                }
-            }
-
             // Command Palette overlay (Ctrl+Shift+P)
             if (cmdPaletteOpen_ && textFormat_) {
                 float cpTop = static_cast<float>(kTabListTop);
@@ -1496,6 +1480,34 @@ void BrowserWindow::SaveSession() {
     Session::Save(state);
 }
 
+void BrowserWindow::ToggleFindOverlay() {
+    if (findOverlay_.IsVisible()) {
+        findOverlay_.Hide();
+        return;
+    }
+    float scale = GetDpiForWindow(hwnd_) / 96.0f;
+    if (scale <= 0.0f) scale = 1.0f;
+    RECT rc;
+    GetClientRect(hwnd_, &rc);
+    POINT pt = { rc.right - static_cast<int>(316 * scale), static_cast<int>(44 * scale) };
+    ClientToScreen(hwnd_, &pt);
+    findOverlay_.Show(
+        hwnd_, pt.x, pt.y, scale,
+        [this](const std::wstring& query, bool forward) {
+            if (activeTabIndex_ < tabs_.size()) {
+                tabs_[activeTabIndex_]->FindWithCount(query, forward, [this](int cur, int tot) {
+                    findOverlay_.SetMatchCount(cur, tot);
+                });
+            }
+        },
+        [this]() {
+            if (activeTabIndex_ < tabs_.size()) {
+                tabs_[activeTabIndex_]->FocusWebView();
+            }
+        }
+    );
+}
+
 bool BrowserWindow::HandleAccelerator(MSG* msg) {
     if (msg->message != WM_KEYDOWN && msg->message != WM_SYSKEYDOWN) return false;
     bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
@@ -1528,10 +1540,8 @@ bool BrowserWindow::HandleShortcut(UINT vk, bool ctrl, bool alt) {
         }
     }
     if (vk == VK_ESCAPE) {
-        if (findOpen_) {
-            findOpen_ = false;
-            ShowWindow(findBox_, SW_HIDE);
-            InvalidateRect(hwnd_, nullptr, FALSE);
+        if (findOverlay_.IsVisible()) {
+            findOverlay_.Hide();
             return true;
         }
         if (bookmarksPanelOpen_) {
@@ -1540,46 +1550,45 @@ bool BrowserWindow::HandleShortcut(UINT vk, bool ctrl, bool alt) {
             return true;
         }
     }
+    bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+    if (Settings::MatchesShortcut(L"focus_omnibox", vk, ctrl, shift, alt)) {
+        FocusOmnibox();
+        return true;
+    }
+    if (Settings::MatchesShortcut(L"new_tab", vk, ctrl, shift, alt)) {
+        CreateTab(L"about:blank", true);
+        FocusOmnibox();
+        return true;
+    }
+    if (Settings::MatchesShortcut(L"close_tab", vk, ctrl, shift, alt)) {
+        CloseTab(activeTabIndex_);
+        return true;
+    }
+    if (Settings::MatchesShortcut(L"reload", vk, ctrl, shift, alt)) {
+        if (!tabs_.empty()) tabs_[activeTabIndex_]->Reload();
+        return true;
+    }
+    if (Settings::MatchesShortcut(L"toggle_sidebar", vk, ctrl, shift, alt)) {
+        ToggleSidebar();
+        return true;
+    }
+    if (Settings::MatchesShortcut(L"cmd_palette", vk, ctrl, shift, alt)) {
+        cmdPaletteOpen_ = !cmdPaletteOpen_;
+        ShowWindow(cmdBox_, cmdPaletteOpen_ ? SW_SHOW : SW_HIDE);
+        if (cmdPaletteOpen_) {
+            SetWindowTextW(cmdBox_, L"");
+            UpdateCommandPalette();
+            SetFocus(cmdBox_);
+        }
+        InvalidateRect(hwnd_, nullptr, FALSE);
+        return true;
+    }
+    if (Settings::MatchesShortcut(L"find", vk, ctrl, shift, alt)) {
+        ToggleFindOverlay();
+        return true;
+    }
     if (ctrl && !alt) {
         switch (vk) {
-            case 'L':
-                FocusOmnibox();
-                return true;
-            case 'T':
-                CreateTab(L"about:blank", true);
-                FocusOmnibox();
-                return true;
-            case 'W':
-                CloseTab(activeTabIndex_);
-                return true;
-            case 'R':
-                if (!tabs_.empty()) tabs_[activeTabIndex_]->Reload();
-                return true;
-            case 'S':
-                ToggleSidebar();
-                return true;
-            case 'P':
-                if ((GetKeyState(VK_SHIFT) & 0x8000) != 0) {
-                    cmdPaletteOpen_ = !cmdPaletteOpen_;
-                    ShowWindow(cmdBox_, cmdPaletteOpen_ ? SW_SHOW : SW_HIDE);
-                    if (cmdPaletteOpen_) {
-                        SetWindowTextW(cmdBox_, L"");
-                        UpdateCommandPalette();
-                        SetFocus(cmdBox_);
-                    }
-                    InvalidateRect(hwnd_, nullptr, FALSE);
-                    return true;
-                }
-                break;
-            case 'F':
-                findOpen_ = !findOpen_;
-                ShowWindow(findBox_, findOpen_ ? SW_SHOW : SW_HIDE);
-                if (findOpen_) {
-                    SetFocus(findBox_);
-                    SendMessageW(findBox_, EM_SETSEL, 0, -1);
-                }
-                InvalidateRect(hwnd_, nullptr, FALSE);
-                return true;
             case 'D':
                 if (!tabs_.empty()) {
                     const auto& url = tabs_[activeTabIndex_]->Url();

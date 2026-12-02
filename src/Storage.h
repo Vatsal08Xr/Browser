@@ -27,4 +27,16 @@ void RemoveHistory(const std::wstring& url);
 void ClearHistory();
 const std::vector<Entry>& GetHistory();
 
+struct DownloadEntry {
+    std::wstring name;
+    std::wstring url;
+    std::wstring size;
+    std::wstring status;
+};
+
+void LoadDownloads();
+bool SaveDownloads();
+void AddDownload(const std::wstring& name, const std::wstring& url, const std::wstring& size, const std::wstring& status);
+const std::vector<DownloadEntry>& GetDownloads();
+
 } // namespace Storage

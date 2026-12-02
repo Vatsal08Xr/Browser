@@ -80,6 +80,10 @@ void SetWindowState(int x, int y, int w, int h, bool maximized) {
     g_winX = x; g_winY = y; g_winW = w; g_winH = h; g_winMax = maximized;
 }
 
+namespace {
+std::vector<ShortcutBinding>& GetShortcutsMutable();
+}
+
 void Load() {
     std::ifstream file(WideToUtf8(GetSettingsFilePath()), std::ios::binary);
     if (!file.is_open()) {
@@ -138,6 +142,24 @@ void Load() {
     g_winY = readInt("\"winY\"", CW_USEDEFAULT);
     g_winW = readInt("\"winW\"", 1280);
     g_winH = readInt("\"winH\"", 820);
+
+    for (auto& s : GetShortcutsMutable()) {
+        std::string key = "\"shortcut_" + WideToUtf8(s.action) + "\"";
+        size_t kPos = json.find(key);
+        if (kPos != std::string::npos) {
+            size_t q1 = json.find('"', json.find(':', kPos) + 1);
+            size_t q2 = (q1 != std::string::npos) ? json.find('"', q1 + 1) : std::string::npos;
+            if (q1 != std::string::npos && q2 != std::string::npos) {
+                std::string u8 = json.substr(q1 + 1, q2 - q1 - 1);
+                int len = MultiByteToWideChar(CP_UTF8, 0, u8.c_str(), -1, nullptr, 0);
+                if (len > 1) {
+                    std::wstring w(len - 1, L'\0');
+                    MultiByteToWideChar(CP_UTF8, 0, u8.c_str(), -1, w.data(), len);
+                    s.keys = w;
+                }
+            }
+        }
+    }
 }
 
 bool Save() {
@@ -155,9 +177,59 @@ bool Save() {
          << "  \"winY\": " << g_winY << ",\n"
          << "  \"winW\": " << g_winW << ",\n"
          << "  \"winH\": " << g_winH << ",\n"
-         << "  \"winMax\": " << (g_winMax ? "true" : "false") << "\n"
-         << "}\n";
+         << "  \"winMax\": " << (g_winMax ? "true" : "false");
+    for (const auto& s : GetShortcuts()) {
+        file << ",\n  \"shortcut_" << WideToUtf8(s.action) << "\": \"" << WideToUtf8(s.keys) << "\"";
+    }
+    file << "\n}\n";
     return true;
+}
+
+namespace {
+std::vector<ShortcutBinding>& GetShortcutsMutable() {
+    static std::vector<ShortcutBinding> shortcuts = {
+        { L"new_tab",        L"New Tab",          L"Ctrl+T" },
+        { L"close_tab",      L"Close Tab",        L"Ctrl+W" },
+        { L"focus_omnibox",  L"Focus Address Bar",L"Ctrl+L" },
+        { L"reload",         L"Reload Page",      L"Ctrl+R" },
+        { L"toggle_sidebar", L"Toggle Sidebar",   L"Ctrl+S" },
+        { L"find",           L"Find in Page",     L"Ctrl+F" },
+        { L"cmd_palette",    L"Command Palette",  L"Ctrl+Shift+P" }
+    };
+    return shortcuts;
+}
+} // namespace
+
+const std::vector<ShortcutBinding>& GetShortcuts() {
+    return GetShortcutsMutable();
+}
+
+void SetShortcut(const std::wstring& action, const std::wstring& keys) {
+    for (auto& s : GetShortcutsMutable()) {
+        if (s.action == action) {
+            s.keys = keys;
+            break;
+        }
+    }
+    Save();
+}
+
+bool MatchesShortcut(const std::wstring& action, UINT vk, bool ctrl, bool shift, bool alt) {
+    for (const auto& s : GetShortcutsMutable()) {
+        if (s.action != action) continue;
+        bool needCtrl = s.keys.find(L"Ctrl+") != std::wstring::npos;
+        bool needShift = s.keys.find(L"Shift+") != std::wstring::npos;
+        bool needAlt = s.keys.find(L"Alt+") != std::wstring::npos;
+        if (ctrl != needCtrl || shift != needShift || alt != needAlt) return false;
+        size_t pos = s.keys.rfind(L'+');
+        std::wstring keyPart = (pos == std::wstring::npos) ? s.keys : s.keys.substr(pos + 1);
+        if (keyPart.size() == 1) {
+            wchar_t ch = static_cast<wchar_t>(towupper(keyPart[0]));
+            return vk == static_cast<UINT>(ch);
+        }
+        return false;
+    }
+    return false;
 }
 
 } // namespace Settings

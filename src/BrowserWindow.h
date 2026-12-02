@@ -11,6 +11,7 @@
 #include "Tab.h"
 #include "Storage.h"
 #include "BookmarkPopup.h"
+#include "FindOverlay.h"
 
 class BrowserWindow {
 public:
@@ -105,6 +106,8 @@ private:
     int autocompleteIndex_ = -1;
 
     BookmarkPopup bookmarkPopup_;
+    FindOverlay findOverlay_;
+    void ToggleFindOverlay();
 
     std::wstring currentUrl_;
     std::wstring toastText_;

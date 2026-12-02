@@ -1,6 +1,8 @@
 #pragma once
 
 #include <string>
+#include <vector>
+#include <windows.h>
 
 namespace Settings {
 
@@ -34,6 +36,16 @@ void SetStartupUrl(const std::wstring& url);
 
 void GetWindowState(int& x, int& y, int& w, int& h, bool& maximized);
 void SetWindowState(int x, int y, int w, int h, bool maximized);
+
+struct ShortcutBinding {
+    std::wstring action;
+    std::wstring label;
+    std::wstring keys;
+};
+
+const std::vector<ShortcutBinding>& GetShortcuts();
+void SetShortcut(const std::wstring& action, const std::wstring& keys);
+bool MatchesShortcut(const std::wstring& action, UINT vk, bool ctrl, bool shift, bool alt);
 
 void Load();
 bool Save();

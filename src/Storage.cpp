@@ -185,4 +185,64 @@ void ClearHistory() {
 
 const std::vector<Entry>& GetHistory() { return g_history; }
 
+static std::vector<DownloadEntry> g_downloads;
+
+static std::wstring GetDownloadsPath() {
+    wchar_t localAppData[MAX_PATH] = {};
+    if (GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH) > 0) {
+        return std::wstring(localAppData) + L"\\SearchBrowser\\downloads.json";
+    }
+    return L"downloads.json";
+}
+
+void LoadDownloads() {
+    g_downloads.clear();
+    std::ifstream file(WideToUtf8(GetDownloadsPath()), std::ios::binary);
+    if (!file.is_open()) return;
+    std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    size_t pos = 0;
+    auto readField = [&](const std::string& key, size_t start, size_t limit) -> std::wstring {
+        size_t k = content.find("\"" + key + "\"", start);
+        if (k == std::string::npos || k > limit) return L"";
+        size_t q1 = content.find('"', content.find(':', k) + 1);
+        size_t q2 = content.find('"', q1 + 1);
+        if (q1 == std::string::npos || q2 == std::string::npos) return L"";
+        return Utf8ToWide(content.substr(q1 + 1, q2 - q1 - 1));
+    };
+    while ((pos = content.find('{', pos)) != std::string::npos) {
+        size_t end = content.find('}', pos);
+        if (end == std::string::npos) break;
+        DownloadEntry d;
+        d.name = readField("name", pos, end);
+        d.url = readField("url", pos, end);
+        d.size = readField("size", pos, end);
+        d.status = readField("status", pos, end);
+        if (!d.name.empty()) g_downloads.push_back(d);
+        pos = end + 1;
+    }
+}
+
+bool SaveDownloads() {
+    std::ofstream file(WideToUtf8(GetDownloadsPath()), std::ios::binary | std::ios::trunc);
+    if (!file.is_open()) return false;
+    file << "[\n";
+    for (size_t i = 0; i < g_downloads.size(); ++i) {
+        const auto& d = g_downloads[i];
+        file << "  {\"name\":\"" << WideToUtf8(d.name) << "\",\"url\":\"" << WideToUtf8(d.url)
+             << "\",\"size\":\"" << WideToUtf8(d.size) << "\",\"status\":\"" << WideToUtf8(d.status) << "\"}"
+             << (i + 1 < g_downloads.size() ? "," : "") << "\n";
+    }
+    file << "]\n";
+    return true;
+}
+
+void AddDownload(const std::wstring& name, const std::wstring& url, const std::wstring& size, const std::wstring& status) {
+    LoadDownloads();
+    g_downloads.insert(g_downloads.begin(), {name, url, size, status});
+    if (g_downloads.size() > 100) g_downloads.resize(100);
+    SaveDownloads();
+}
+
+const std::vector<DownloadEntry>& GetDownloads() { return g_downloads; }
+
 } // namespace Storage

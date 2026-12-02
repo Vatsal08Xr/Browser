@@ -4,6 +4,7 @@
 #include "Design.h"
 #include "NewTabPage.h"
 #include "BookmarksPage.h"
+#include "DownloadsPage.h"
 #include "HistoryPage.h"
 #include "Settings.h"
 #include "SettingsPage.h"
@@ -11,6 +12,7 @@
 #include <wincodec.h>
 #include <wincred.h>
 #include <shellapi.h>
+#include <fstream>
 
 using Microsoft::WRL::ComPtr;
 
@@ -214,6 +216,39 @@ void Tab::EnsureWebView(
                         );
                     }
 
+                    // 2b. User scripts from %LOCALAPPDATA%\SearchBrowser\scripts\*.js
+                    {
+                        wchar_t localAppData[MAX_PATH] = {};
+                        if (GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH) > 0) {
+                            std::wstring dir = std::wstring(localAppData) + L"\\SearchBrowser\\scripts";
+                            CreateDirectoryW((std::wstring(localAppData) + L"\\SearchBrowser").c_str(), nullptr);
+                            CreateDirectoryW(dir.c_str(), nullptr);
+                            WIN32_FIND_DATAW fd;
+                            HANDLE hFind = FindFirstFileW((dir + L"\\*.js").c_str(), &fd);
+                            if (hFind != INVALID_HANDLE_VALUE) {
+                                do {
+                                    if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+                                        std::wstring full = dir + L"\\" + fd.cFileName;
+                                        int len = WideCharToMultiByte(CP_UTF8, 0, full.c_str(), -1, nullptr, 0, nullptr, nullptr);
+                                        std::string utf8Path(len > 0 ? len - 1 : 0, '\0');
+                                        WideCharToMultiByte(CP_UTF8, 0, full.c_str(), -1, utf8Path.data(), len, nullptr, nullptr);
+                                        std::ifstream f(utf8Path, std::ios::binary);
+                                        if (f.is_open()) {
+                                            std::string js((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+                                            if (!js.empty()) {
+                                                int wlen = MultiByteToWideChar(CP_UTF8, 0, js.data(), static_cast<int>(js.size()), nullptr, 0);
+                                                std::wstring wjs(wlen, L'\0');
+                                                MultiByteToWideChar(CP_UTF8, 0, js.data(), static_cast<int>(js.size()), wjs.data(), wlen);
+                                                webview_->AddScriptToExecuteOnDocumentCreated(wjs.c_str(), nullptr);
+                                            }
+                                        }
+                                    }
+                                } while (FindNextFileW(hFind, &fd));
+                                FindClose(hFind);
+                            }
+                        }
+                    }
+
                     // 3. Thin, minimal scrollbar styling + password submit hook
                     webview_->AddScriptToExecuteOnDocumentCreated(
                         L"(function(){"
@@ -265,6 +300,13 @@ void Tab::EnsureWebView(
                                     else if (msg == L"startup:continue") Settings::SetStartupMode(Settings::StartupMode::ContinueSession);
                                     else if (msg == L"startup:url") Settings::SetStartupMode(Settings::StartupMode::SpecificUrl);
                                     else if (msg.rfind(L"startupUrl:", 0) == 0) Settings::SetStartupUrl(msg.substr(11));
+                                    else if (msg.rfind(L"shortcut:", 0) == 0) {
+                                        std::wstring rest = msg.substr(9);
+                                        size_t eq = rest.find(L'=');
+                                        if (eq != std::wstring::npos) {
+                                            Settings::SetShortcut(rest.substr(0, eq), rest.substr(eq + 1));
+                                        }
+                                    }
                                     else if (msg == L"open-default-apps") {
                                         ShellExecuteW(parentHwnd, L"open", L"ms-settings:defaultapps", nullptr, nullptr, SW_SHOWNORMAL);
                                         return S_OK;
@@ -330,6 +372,19 @@ void Tab::EnsureWebView(
                                     }
                                     INT64 total = 0;
                                     op->get_TotalBytesToReceive(&total);
+                                    std::wstring dlUrl;
+                                    LPWSTR uriPtr = nullptr;
+                                    if (SUCCEEDED(op->get_Uri(&uriPtr)) && uriPtr) {
+                                        dlUrl = uriPtr;
+                                        CoTaskMemFree(uriPtr);
+                                    }
+                                    wchar_t sizeBuf[64] = L"Unknown";
+                                    if (total > 0) {
+                                        if (total >= 1024 * 1024) swprintf_s(sizeBuf, L"%.1f MB", total / (1024.0 * 1024.0));
+                                        else if (total >= 1024) swprintf_s(sizeBuf, L"%.1f KB", total / 1024.0);
+                                        else swprintf_s(sizeBuf, L"%lld B", total);
+                                    }
+                                    Storage::AddDownload(filename, dlUrl, sizeBuf, L"Saved");
                                     onDownload(filename, fullPath, 0, total, false);
 
                                     EventRegistrationToken t1, t2;
@@ -427,6 +482,8 @@ void Tab::EnsureWebView(
                         webview_->NavigateToString(HistoryPage::GetHtml(Design::IsSystemDarkMode()).c_str());
                     } else if (url_ == L"search://bookmarks") {
                         webview_->NavigateToString(BookmarksPage::GetHtml(Design::IsSystemDarkMode()).c_str());
+                    } else if (url_ == L"search://downloads") {
+                        webview_->NavigateToString(DownloadsPage::GetHtml().c_str());
                     } else if (!url_.empty() && url_ != L"about:blank") {
                         webview_->Navigate(url_.c_str());
                     } else {
@@ -461,6 +518,8 @@ void Tab::Navigate(const std::wstring& url) {
             webview_->NavigateToString(HistoryPage::GetHtml(Design::IsSystemDarkMode()).c_str());
         } else if (url == L"search://bookmarks") {
             webview_->NavigateToString(BookmarksPage::GetHtml(Design::IsSystemDarkMode()).c_str());
+        } else if (url == L"search://downloads") {
+            webview_->NavigateToString(DownloadsPage::GetHtml().c_str());
         } else if (url.empty() || url == L"about:blank") {
             webview_->NavigateToString(NewTabPage::GetHtml(Design::IsSystemDarkMode()).c_str());
         } else {
@@ -520,14 +579,47 @@ void Tab::FocusWebView() {
 }
 
 void Tab::Find(const std::wstring& query, bool forward) {
-    if (!webview_ || query.empty()) return;
+    FindWithCount(query, forward, nullptr);
+}
+
+void Tab::FindWithCount(const std::wstring& query, bool forward, std::function<void(int current, int total)> callback) {
+    if (!webview_ || query.empty()) {
+        if (callback) callback(0, 0);
+        return;
+    }
     std::wstring escaped;
     for (wchar_t c : query) {
         if (c == L'\\' || c == L'\'') escaped += L'\\';
         escaped += c;
     }
-    std::wstring script = L"window.find('" + escaped + L"', false, " + (forward ? L"false" : L"true") + L", true, false, false, false);";
-    webview_->ExecuteScript(script.c_str(), nullptr);
+    std::wstring script =
+        L"(function(){"
+        L"var q='" + escaped + L"';"
+        L"var t=document.body?document.body.innerText:'';"
+        L"var tot=0,i=0,lq=q.toLowerCase(),lt=t.toLowerCase();"
+        L"while((i=lt.indexOf(lq,i))!==-1){tot++;i+=lq.length;}"
+        L"var ok=window.find(q,false," + std::wstring(forward ? L"false" : L"true") + L",true,false,false,false);"
+        L"if(!ok||tot===0){window.__sfIdx=0;return '0/'+tot;}"
+        L"if(window.__sfQ!==q){window.__sfQ=q;window.__sfIdx=1;}"
+        L"else{window.__sfIdx=((window.__sfIdx||0)+" + std::wstring(forward ? L"1" : L"-1") + L");"
+        L"if(window.__sfIdx>tot)window.__sfIdx=1;if(window.__sfIdx<1)window.__sfIdx=tot;}"
+        L"return window.__sfIdx+'/'+tot;"
+        L"})()";
+    if (!callback) {
+        webview_->ExecuteScript(script.c_str(), nullptr);
+        return;
+    }
+    webview_->ExecuteScript(script.c_str(),
+        MakeCallback<ICoreWebView2ExecuteScriptCompletedHandler>(
+            [callback](HRESULT hr, LPCWSTR resultJson) -> HRESULT {
+                int cur = 0, tot = 0;
+                if (SUCCEEDED(hr) && resultJson) {
+                    swscanf_s(resultJson, L"\"%d/%d\"", &cur, &tot);
+                }
+                callback(cur, tot);
+                return S_OK;
+            }
+        ).Get());
 }
 
 void Tab::SetRasterizationScale(double scale) {

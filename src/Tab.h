@@ -50,6 +50,7 @@ public:
     void ResetZoom();
     void FocusWebView();
     void Find(const std::wstring& query, bool forward);
+    void FindWithCount(const std::wstring& query, bool forward, std::function<void(int current, int total)> callback);
     void SetRasterizationScale(double scale);
 
     bool HasFavicon() const { return !faviconPixels_.empty(); }

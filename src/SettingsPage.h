@@ -71,6 +71,7 @@ inline std::wstring GetHtml(bool dark) {
         L"<div class='pill' onclick=\"show('tabs',this)\">Tabs</div>"
         L"<div class='pill' onclick=\"show('search',this)\">Search</div>"
         L"<div class='pill' onclick=\"show('privacy',this)\">Privacy</div>"
+        L"<div class='pill' onclick=\"show('shortcuts',this)\">Keyboard Shortcuts</div>"
         L"<div class='pill' onclick=\"show('advanced',this)\">Advanced</div>"
         L"</div><div class='main'><div class='wrap'>"
 
@@ -120,6 +121,17 @@ inline std::wstring GetHtml(bool dark) {
         L"<button onclick=\"post('clear-history')\">Clear History</button>"
         L"</div></div></div>"
 
+        L"<div id='shortcuts' class='pane'><h1>Keyboard Shortcuts</h1>"
+        L"<div class='lbl'>Click a shortcut to rebind</div>"
+        L"<div class='card'>";
+
+    for (const auto& s : Settings::GetShortcuts()) {
+        html += L"<div class='row'><span>" + s.label + L"</span>"
+                L"<button class='btn' onclick=\"rebind(this,'" + s.action + L"')\">" + s.keys + L"</button></div>";
+    }
+
+    html +=
+        L"</div></div>"
         L"<div id='advanced' class='pane'><h1>Advanced</h1>"
         L"<div class='card'><div class='row'>"
         L"<div><div class='lbl'>Search for Windows</div><div class='sub'>Native Win32 + Direct2D + WebView2</div></div>"
@@ -128,6 +140,7 @@ inline std::wstring GetHtml(bool dark) {
 
         L"</div></div><div id='st' class='toast'>Saved</div>"
         L"<script>"
+        L"function rebind(btn,act){btn.textContent='Press keys...';function onKey(e){e.preventDefault();if(['Control','Shift','Alt','Meta'].includes(e.key))return;var p=[];if(e.ctrlKey)p.push('Ctrl');if(e.shiftKey)p.push('Shift');if(e.altKey)p.push('Alt');p.push(e.key.length===1?e.key.toUpperCase():e.key);var c=p.join('+');btn.textContent=c;document.removeEventListener('keydown',onKey,true);post('shortcut:'+act+'='+c);}document.addEventListener('keydown',onKey,true);}"
         L"function show(id,el){document.querySelectorAll('.pane').forEach(p=>p.classList.remove('active'));"
         L"document.querySelectorAll('.pill').forEach(n=>n.classList.remove('active'));"
         L"document.getElementById(id).classList.add('active');el.classList.add('active');}"
