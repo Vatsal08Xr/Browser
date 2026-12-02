@@ -74,14 +74,15 @@ private:
     bool sidebarVisible_ = true;
     int sidebarWidth_ = 236;
     int hoveredTabIndex_ = -1;
-    int hoveredNavBtn_ = -1; // 0=Back, 1=Forward, 2=Reload, 3=Settings, 4=NewTab
+    int hoveredNavBtn_ = -1; // 0=Back, 1=Forward, 2=Reload, 3=NewTab
     int pressedNavBtn_ = -1;
-    bool hoveredBookmarkBtn_ = false;
-    bool bookmarksVisible_ = true;
+    int hoveredBottomBtn_ = -1; // 0=Bookmarks, 1=Settings
+    bool bookmarksPanelOpen_ = false;
     int draggingTabIndex_ = -1;
     int dragStartY_ = 0;
     bool isDragging_ = false;
 
+    std::wstring toastText_;
     std::wstring dlFilename_;
     INT64 dlReceived_ = 0;
     INT64 dlTotal_ = 0;
