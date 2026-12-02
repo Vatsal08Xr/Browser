@@ -67,6 +67,7 @@ private:
     Microsoft::WRL::ComPtr<IDWriteFactory> dwriteFactory_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> textFormat_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> iconFormat_;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> fluentIconFormat_;
 
     Microsoft::WRL::ComPtr<ICoreWebView2Environment> webViewEnv_;
     std::vector<std::unique_ptr<Tab>> tabs_;

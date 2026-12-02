@@ -357,6 +357,7 @@ void BrowserWindow::SwitchToTab(size_t index) {
         );
     }
     UpdateOmniboxText();
+    active->FocusWebView();
     InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
@@ -374,9 +375,15 @@ void BrowserWindow::FocusOmnibox() {
 }
 
 void BrowserWindow::UpdateOmniboxText() {
-    if (tabs_.empty()) return;
+    if (tabs_.empty() || !omnibox_) return;
     const std::wstring& url = tabs_[activeTabIndex_]->Url();
-    SetWindowTextW(omnibox_, url == L"about:blank" ? L"" : url.c_str());
+    const wchar_t* target = (url == L"about:blank") ? L"" : url.c_str();
+    int len = GetWindowTextLengthW(omnibox_);
+    std::wstring current(len, L'\0');
+    if (len > 0) GetWindowTextW(omnibox_, current.data(), len + 1);
+    if (current != target) {
+        SetWindowTextW(omnibox_, target);
+    }
 }
 
 void BrowserWindow::ApplyTheme() {
@@ -462,6 +469,20 @@ void BrowserWindow::InitDirect2D() {
         if (iconFormat_) {
             iconFormat_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
             iconFormat_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        }
+        dwriteFactory_->CreateTextFormat(
+            L"Segoe Fluent Icons",
+            nullptr,
+            DWRITE_FONT_WEIGHT_NORMAL,
+            DWRITE_FONT_STYLE_NORMAL,
+            DWRITE_FONT_STRETCH_NORMAL,
+            16.0f,
+            L"en-us",
+            fluentIconFormat_.GetAddressOf()
+        );
+        if (fluentIconFormat_) {
+            fluentIconFormat_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            fluentIconFormat_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         }
     }
 }
@@ -730,9 +751,10 @@ void BrowserWindow::OnPaint() {
                         isBookmarked,
                         ToD2DColor(isBookmarked ? theme.accent : theme.textSecondary)
                     );
-                } else if (iconFormat_) {
+                } else if (fluentIconFormat_ || iconFormat_) {
+                    auto* fmt = fluentIconFormat_ ? fluentIconFormat_.Get() : iconFormat_.Get();
                     brush->SetColor(ToD2DColor(theme.textSecondary));
-                    renderTarget_->DrawText(L"⚙", 1, iconFormat_.Get(), bRect, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                    renderTarget_->DrawText(L"\uE713", 1, fmt, bRect, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
                 }
             }
 

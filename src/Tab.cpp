@@ -385,3 +385,7 @@ void Tab::ZoomOut() {
 void Tab::ResetZoom() {
     if (controller_) controller_->put_ZoomFactor(1.0);
 }
+
+void Tab::FocusWebView() {
+    if (controller_) controller_->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+}

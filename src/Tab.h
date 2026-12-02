@@ -43,6 +43,7 @@ public:
     void ZoomIn();
     void ZoomOut();
     void ResetZoom();
+    void FocusWebView();
 
     bool HasFavicon() const { return !faviconPixels_.empty(); }
     UINT FaviconWidth() const { return faviconW_; }
