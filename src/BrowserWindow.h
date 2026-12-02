@@ -40,6 +40,8 @@ private:
     void InitDirect2D();
     void DiscardDeviceResources();
     void EnsureRenderTarget();
+    int DipToPx(int dip) const;
+    int PxToDip(int px) const;
     void UpdateAutocomplete();
     void DrawBookmarkRibbon(ID2D1SolidColorBrush* brush, float cx, float cy, bool filled, D2D1_COLOR_F color);
     D2D1_RECT_F GetBookmarkPopupRect(const RECT& rc) const;

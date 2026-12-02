@@ -323,8 +323,8 @@ void BrowserWindow::OnCreate() {
     omnibox_ = CreateWindowExW(
         0, L"EDIT", L"",
         WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
-        kSidebarPadding + 10, kOmniboxTop + 8,
-        sidebarWidth_ - 2 * kSidebarPadding - 38, kOmniboxHeight - 16,
+        DipToPx(kSidebarPadding + 10), DipToPx(kOmniboxTop + 8),
+        DipToPx(sidebarWidth_ - 2 * kSidebarPadding - 20), DipToPx(kOmniboxHeight - 16),
         hwnd_, reinterpret_cast<HMENU>(kOmniboxId), nullptr, nullptr
     );
     SendMessageW(omnibox_, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), TRUE);
@@ -334,8 +334,8 @@ void BrowserWindow::OnCreate() {
     findBox_ = CreateWindowExW(
         0, L"EDIT", L"",
         WS_CHILD | ES_AUTOHSCROLL,
-        kSidebarPadding + 8, kTabListTop,
-        sidebarWidth_ - 2 * kSidebarPadding - 72, 26,
+        DipToPx(kSidebarPadding + 8), DipToPx(kTabListTop),
+        DipToPx(sidebarWidth_ - 2 * kSidebarPadding - 72), DipToPx(26),
         hwnd_, reinterpret_cast<HMENU>(kFindBoxId), nullptr, nullptr
     );
     SendMessageW(findBox_, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), TRUE);
@@ -497,11 +497,21 @@ void BrowserWindow::ApplyTheme() {
     }
 }
 
+int BrowserWindow::DipToPx(int dip) const {
+    UINT dpi = hwnd_ ? GetDpiForWindow(hwnd_) : 96;
+    return MulDiv(dip, dpi ? dpi : 96, 96);
+}
+
+int BrowserWindow::PxToDip(int px) const {
+    UINT dpi = hwnd_ ? GetDpiForWindow(hwnd_) : 96;
+    return MulDiv(px, 96, dpi ? dpi : 96);
+}
+
 RECT BrowserWindow::GetWebViewBounds() const {
     RECT rc;
     GetClientRect(hwnd_, &rc);
     if (sidebarVisible_) {
-        rc.left += sidebarWidth_;
+        rc.left += DipToPx(sidebarWidth_);
     }
     return rc;
 }
@@ -515,8 +525,16 @@ void BrowserWindow::OnSize() {
     if (omnibox_ && sidebarVisible_) {
         MoveWindow(
             omnibox_,
-            kSidebarPadding + 10, kOmniboxTop + 8,
-            sidebarWidth_ - 2 * kSidebarPadding - 38, kOmniboxHeight - 16,
+            DipToPx(kSidebarPadding + 10), DipToPx(kOmniboxTop + 8),
+            DipToPx(sidebarWidth_ - 2 * kSidebarPadding - 20), DipToPx(kOmniboxHeight - 16),
+            TRUE
+        );
+    }
+    if (findBox_ && sidebarVisible_) {
+        MoveWindow(
+            findBox_,
+            DipToPx(kSidebarPadding + 8), DipToPx(kTabListTop),
+            DipToPx(sidebarWidth_ - 2 * kSidebarPadding - 72), DipToPx(26),
             TRUE
         );
     }
@@ -1121,7 +1139,9 @@ bool BrowserWindow::IsCloseButtonAt(int x, int, size_t) const {
     return x >= (sidebarWidth_ - kSidebarPadding - 24);
 }
 
-void BrowserWindow::OnLButtonDown(int x, int y) {
+void BrowserWindow::OnLButtonDown(int pxX, int pxY) {
+    int x = PxToDip(pxX);
+    int y = PxToDip(pxY);
     if (sidebarVisible_ && y >= kNavRowTop && y <= kNavRowTop + kNavBtnSize) {
         for (int b = 0; b < 4; ++b) {
             int left = (b < 3)
@@ -1276,7 +1296,9 @@ void BrowserWindow::OnLButtonUp(int, int) {
     }
 }
 
-void BrowserWindow::OnMButtonDown(int x, int y) {
+void BrowserWindow::OnMButtonDown(int pxX, int pxY) {
+    int x = PxToDip(pxX);
+    int y = PxToDip(pxY);
     if (bookmarksPanelOpen_) return;
     if (findOpen_ && sidebarVisible_ && y >= kTabListTop - 2 && y <= kTabListTop + 28) {
         int right = sidebarWidth_ - kSidebarPadding;
@@ -1308,7 +1330,9 @@ void BrowserWindow::OnMButtonDown(int x, int y) {
     }
 }
 
-void BrowserWindow::OnMouseMove(int x, int y) {
+void BrowserWindow::OnMouseMove(int pxX, int pxY) {
+    int x = PxToDip(pxX);
+    int y = PxToDip(pxY);
     if (draggingTabIndex_ >= 0) {
         dragCurrentY_ = y;
         if (!isDragging_ && std::abs(y - dragStartY_) > 6) {
@@ -1554,7 +1578,9 @@ bool BrowserWindow::HandleShortcut(UINT vk, bool ctrl, bool alt) {
     return false;
 }
 
-void BrowserWindow::OnRButtonUp(int x, int y) {
+void BrowserWindow::OnRButtonUp(int pxX, int pxY) {
+    int x = PxToDip(pxX);
+    int y = PxToDip(pxY);
     if (findOpen_ && sidebarVisible_ && y >= kTabListTop - 2 && y <= kTabListTop + 28) {
         int right = sidebarWidth_ - kSidebarPadding;
         if (x >= right - 66 && x < right - 44 && !tabs_.empty()) {
