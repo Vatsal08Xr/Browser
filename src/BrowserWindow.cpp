@@ -44,7 +44,7 @@ bool BrowserWindow::Create(HINSTANCE hInstance, int nCmdShow) {
         0,
         kWindowClass,
         L"Search",
-        WS_OVERLAPPEDWINDOW,
+        WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
         CW_USEDEFAULT, CW_USEDEFAULT, 1280, 820,
         nullptr, nullptr, hInstance, this
     );
@@ -228,6 +228,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
 
 void BrowserWindow::OnCreate() {
     Settings::Load();
+    ApplyTheme();
     Storage::LoadBookmarks();
     Storage::LoadHistory();
     InitDirect2D();
@@ -389,7 +390,8 @@ void BrowserWindow::UpdateOmniboxText() {
 
 void BrowserWindow::ApplyTheme() {
     BOOL dark = Design::IsSystemDarkMode() ? TRUE : FALSE;
-    DwmSetWindowAttribute(hwnd_, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+    DwmSetWindowAttribute(hwnd_, 20, &dark, sizeof(dark));
+    DwmSetWindowAttribute(hwnd_, 19, &dark, sizeof(dark));
     if (omniboxBrush_) {
         DeleteObject(omniboxBrush_);
         omniboxBrush_ = nullptr;
