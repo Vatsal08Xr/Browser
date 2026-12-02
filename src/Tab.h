@@ -6,6 +6,7 @@
 #include <string>
 #include <functional>
 #include <cstdint>
+#include <vector>
 
 class Tab {
 public:
@@ -39,6 +40,13 @@ public:
     bool CanGoBack() const;
     bool CanGoForward() const;
 
+    bool HasFavicon() const { return !faviconPixels_.empty(); }
+    UINT FaviconWidth() const { return faviconW_; }
+    UINT FaviconHeight() const { return faviconH_; }
+    const std::vector<BYTE>& FaviconPixels() const { return faviconPixels_; }
+    bool IsFaviconDirty() const { return faviconDirty_; }
+    void ClearFaviconDirty() { faviconDirty_ = false; }
+
 private:
     uint64_t id_;
     std::wstring title_ = L"New Tab";
@@ -46,6 +54,11 @@ private:
     bool isLoading_ = false;
     bool isInitializing_ = false;
     bool isVisible_ = false;
+
+    std::vector<BYTE> faviconPixels_;
+    UINT faviconW_ = 0;
+    UINT faviconH_ = 0;
+    bool faviconDirty_ = false;
 
     Microsoft::WRL::ComPtr<ICoreWebView2Controller> controller_;
     Microsoft::WRL::ComPtr<ICoreWebView2> webview_;

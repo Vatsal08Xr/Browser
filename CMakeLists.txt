@@ -59,6 +59,7 @@ target_link_libraries(Search PRIVATE
     gdi32
     d2d1
     dwrite
+    windowscodecs
     comctl32
     dwmapi
     uxtheme

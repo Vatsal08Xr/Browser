@@ -437,11 +437,35 @@ void BrowserWindow::OnPaint() {
                     renderTarget_->FillRoundedRectangle(tabRect, brush.Get());
                 }
 
+                float textLeft = tabRect.rect.left + 12.0f;
+                if (tabs_[i]->HasFavicon()) {
+                    Microsoft::WRL::ComPtr<ID2D1Bitmap> bmp;
+                    D2D1_BITMAP_PROPERTIES props = D2D1::BitmapProperties(
+                        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)
+                    );
+                    if (SUCCEEDED(renderTarget_->CreateBitmap(
+                            D2D1::SizeU(tabs_[i]->FaviconWidth(), tabs_[i]->FaviconHeight()),
+                            tabs_[i]->FaviconPixels().data(),
+                            tabs_[i]->FaviconWidth() * 4,
+                            &props,
+                            bmp.GetAddressOf())) && bmp) {
+                        float favTop = tabRect.rect.top + (kTabHeight - 16.0f) * 0.5f;
+                        D2D1_RECT_F favRect = D2D1::RectF(
+                            tabRect.rect.left + 10.0f,
+                            favTop,
+                            tabRect.rect.left + 26.0f,
+                            favTop + 16.0f
+                        );
+                        renderTarget_->DrawBitmap(bmp.Get(), favRect);
+                        textLeft = tabRect.rect.left + 32.0f;
+                    }
+                }
+
                 if (textFormat_) {
                     brush->SetColor(ToD2DColor(i == activeTabIndex_ ? theme.textPrimary : theme.textSecondary));
                     std::wstring title = tabs_[i]->Title().empty() ? tabs_[i]->Url() : tabs_[i]->Title();
                     D2D1_RECT_F textRect = D2D1::RectF(
-                        tabRect.rect.left + 12.0f,
+                        textLeft,
                         tabRect.rect.top,
                         tabRect.rect.right - 28.0f,
                         tabRect.rect.bottom
@@ -536,7 +560,7 @@ bool BrowserWindow::HandleShortcut(UINT vk, bool ctrl, bool alt) {
                 FocusOmnibox();
                 return true;
             case 'T':
-                CreateTab(L"https://duckduckgo.com", true);
+                CreateTab(L"about:blank", true);
                 FocusOmnibox();
                 return true;
             case 'W':

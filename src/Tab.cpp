@@ -1,5 +1,9 @@
 #include "Tab.h"
+#include "AdBlock.h"
 #include "ComCallback.h"
+#include "Design.h"
+#include "NewTabPage.h"
+#include <wincodec.h>
 
 using Microsoft::WRL::ComPtr;
 
@@ -27,7 +31,7 @@ void Tab::EnsureWebView(
     env->CreateCoreWebView2Controller(
         parentHwnd,
         MakeCallback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
-            [this, bounds, onStateChanged, onAccelerator](HRESULT result, ICoreWebView2Controller* controller) -> HRESULT {
+            [this, env, bounds, onStateChanged, onAccelerator](HRESULT result, ICoreWebView2Controller* controller) -> HRESULT {
                 isInitializing_ = false;
                 if (FAILED(result) || !controller) return result;
 
@@ -116,8 +120,77 @@ void Tab::EnsureWebView(
                         &token
                     );
 
+                    // 1. Network-level Ad & Tracker Blocking
+                    webview_->AddWebResourceRequestedFilter(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+                    EventRegistrationToken blockToken;
+                    webview_->add_WebResourceRequested(
+                        MakeCallback<ICoreWebView2WebResourceRequestedEventHandler>(
+                            [env](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* args) -> HRESULT {
+                                ComPtr<ICoreWebView2WebResourceRequest> req;
+                                if (FAILED(args->get_Request(&req)) || !req) return S_OK;
+                                LPWSTR uri = nullptr;
+                                if (SUCCEEDED(req->get_Uri(&uri)) && uri) {
+                                    if (AdBlock::IsBlockedUrl(uri)) {
+                                        ComPtr<ICoreWebView2WebResourceResponse> resp;
+                                        if (SUCCEEDED(env->CreateWebResourceResponse(nullptr, 403, L"Blocked", L"", &resp)) && resp) {
+                                            args->put_Response(resp.Get());
+                                        }
+                                    }
+                                    CoTaskMemFree(uri);
+                                }
+                                return S_OK;
+                            }
+                        ).Get(),
+                        &blockToken
+                    );
+
+                    // 2. Favicon changed handler (ICoreWebView2_15)
+                    ComPtr<ICoreWebView2_15> webview15;
+                    if (SUCCEEDED(webview_->QueryInterface(IID_ICoreWebView2_15, reinterpret_cast<void**>(webview15.GetAddressOf()))) && webview15) {
+                        EventRegistrationToken favToken;
+                        webview15->add_FaviconChanged(
+                            MakeCallback<ICoreWebView2FaviconChangedEventHandler>(
+                                [this, webview15, onStateChanged](ICoreWebView2*, IUnknown*) -> HRESULT {
+                                    webview15->GetFavicon(
+                                        COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG,
+                                        MakeCallback<ICoreWebView2GetFaviconCompletedHandler>(
+                                            [this, onStateChanged](HRESULT hr, IStream* stream) -> HRESULT {
+                                                if (FAILED(hr) || !stream) return S_OK;
+                                                ComPtr<IWICImagingFactory> wic;
+                                                if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic)))) return S_OK;
+                                                ComPtr<IWICBitmapDecoder> decoder;
+                                                if (FAILED(wic->CreateDecoderFromStream(stream, nullptr, WICDecodeMetadataCacheOnLoad, &decoder))) return S_OK;
+                                                ComPtr<IWICBitmapFrameDecode> frame;
+                                                if (FAILED(decoder->GetFrame(0, &frame))) return S_OK;
+                                                ComPtr<IWICFormatConverter> conv;
+                                                if (FAILED(wic->CreateFormatConverter(&conv))) return S_OK;
+                                                if (FAILED(conv->Initialize(frame.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom))) return S_OK;
+                                                UINT w = 0, h = 0;
+                                                conv->GetSize(&w, &h);
+                                                if (w > 0 && h > 0) {
+                                                    faviconW_ = w;
+                                                    faviconH_ = h;
+                                                    faviconPixels_.resize(w * h * 4);
+                                                    if (SUCCEEDED(conv->CopyPixels(nullptr, w * 4, static_cast<UINT>(faviconPixels_.size()), faviconPixels_.data()))) {
+                                                        faviconDirty_ = true;
+                                                        if (onStateChanged) onStateChanged(this);
+                                                    }
+                                                }
+                                                return S_OK;
+                                            }
+                                        ).Get()
+                                    );
+                                    return S_OK;
+                                }
+                            ).Get(),
+                            &favToken
+                        );
+                    }
+
                     if (!url_.empty() && url_ != L"about:blank") {
                         webview_->Navigate(url_.c_str());
+                    } else {
+                        webview_->NavigateToString(NewTabPage::GetHtml(Design::IsSystemDarkMode()).c_str());
                     }
                 }
                 return S_OK;
@@ -142,7 +215,11 @@ void Tab::Show(bool visible) {
 void Tab::Navigate(const std::wstring& url) {
     url_ = url;
     if (webview_) {
-        webview_->Navigate(url.c_str());
+        if (url.empty() || url == L"about:blank") {
+            webview_->NavigateToString(NewTabPage::GetHtml(Design::IsSystemDarkMode()).c_str());
+        } else {
+            webview_->Navigate(url.c_str());
+        }
     }
 }
 
