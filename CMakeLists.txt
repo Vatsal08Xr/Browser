@@ -57,6 +57,8 @@ endif()
 target_link_libraries(Search PRIVATE
     user32
     gdi32
+    d2d1
+    dwrite
     comctl32
     dwmapi
     uxtheme

@@ -3,6 +3,8 @@
 #include <windows.h>
 #include <wrl.h>
 #include <WebView2.h>
+#include <d2d1.h>
+#include <dwrite.h>
 #include <memory>
 #include <vector>
 #include <cstdint>
@@ -29,6 +31,12 @@ private:
     void OnLButtonDown(int x, int y);
     void OnMouseMove(int x, int y);
     void OnCommand(WORD id);
+    LRESULT OnNcHitTest(int screenX, int screenY);
+
+    void InitDirect2D();
+    void DiscardDeviceResources();
+    void EnsureRenderTarget();
+    static D2D1_COLOR_F ToD2DColor(COLORREF c, float alpha = 1.0f);
 
     void InitWebViewEnvironment();
     void CreateTab(const std::wstring& url = L"https://duckduckgo.com", bool activate = true);
@@ -49,12 +57,19 @@ private:
     HFONT uiFont_ = nullptr;
     HBRUSH omniboxBrush_ = nullptr;
 
+    Microsoft::WRL::ComPtr<ID2D1Factory> d2dFactory_;
+    Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> renderTarget_;
+    Microsoft::WRL::ComPtr<IDWriteFactory> dwriteFactory_;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> textFormat_;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> iconFormat_;
+
     Microsoft::WRL::ComPtr<ICoreWebView2Environment> webViewEnv_;
     std::vector<std::unique_ptr<Tab>> tabs_;
     size_t activeTabIndex_ = 0;
     uint64_t nextTabId_ = 1;
 
     bool sidebarVisible_ = true;
-    int sidebarWidth_ = 230;
+    int sidebarWidth_ = 236;
     int hoveredTabIndex_ = -1;
+    int hoveredWinBtn_ = -1; // 0=close, 1=min, 2=max
 };

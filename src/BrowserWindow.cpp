@@ -10,10 +10,15 @@
 namespace {
 constexpr wchar_t kWindowClass[] = L"SearchBrowserWindow";
 constexpr int kOmniboxId = 1001;
-constexpr int kOmniboxHeight = 32;
-constexpr int kSidebarPadding = 10;
-constexpr int kTabHeight = 32;
-constexpr int kTabListTop = kSidebarPadding + kOmniboxHeight + 10;
+constexpr int kTitlebarHeight = 36;
+constexpr int kOmniboxHeight = 34;
+constexpr int kSidebarPadding = 12;
+constexpr int kOmniboxTop = kTitlebarHeight + 4;
+constexpr int kTabHeight = 34;
+constexpr int kTabGap = 4;
+constexpr int kTabListTop = kOmniboxTop + kOmniboxHeight + 12;
+constexpr float kCornerRadius = 8.0f;
+constexpr int kResizeBorder = 6;
 
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
@@ -41,6 +46,9 @@ bool BrowserWindow::Create(HINSTANCE hInstance, int nCmdShow) {
     );
 
     if (!hwnd_) return false;
+
+    MARGINS margins = {1, 1, 1, 1};
+    DwmExtendFrameIntoClientArea(hwnd_, &margins);
 
     ApplyTheme();
     ShowWindow(hwnd_, nCmdShow);
@@ -87,6 +95,11 @@ LRESULT CALLBACK BrowserWindow::OmniboxProc(
 
 LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
+        case WM_NCCALCSIZE:
+            if (wParam == TRUE) return 0;
+            break;
+        case WM_NCHITTEST:
+            return OnNcHitTest(static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)));
         case WM_CREATE:
             OnCreate();
             return 0;
@@ -121,6 +134,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
         case WM_DESTROY:
             SaveSession();
+            DiscardDeviceResources();
             if (uiFont_) DeleteObject(uiFont_);
             if (omniboxBrush_) DeleteObject(omniboxBrush_);
             PostQuitMessage(0);
@@ -130,17 +144,19 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
 }
 
 void BrowserWindow::OnCreate() {
+    InitDirect2D();
+
     uiFont_ = CreateFontW(
         -14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-        CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI"
+        CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI Variable Text"
     );
 
     omnibox_ = CreateWindowExW(
         0, L"EDIT", L"",
         WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
-        kSidebarPadding, kSidebarPadding,
-        sidebarWidth_ - 2 * kSidebarPadding, kOmniboxHeight,
+        kSidebarPadding + 10, kOmniboxTop + 8,
+        sidebarWidth_ - 2 * kSidebarPadding - 20, kOmniboxHeight - 16,
         hwnd_, reinterpret_cast<HMENU>(kOmniboxId), nullptr, nullptr
     );
     SendMessageW(omnibox_, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), TRUE);
@@ -282,11 +298,16 @@ RECT BrowserWindow::GetWebViewBounds() const {
 }
 
 void BrowserWindow::OnSize() {
+    if (renderTarget_) {
+        RECT rc;
+        GetClientRect(hwnd_, &rc);
+        renderTarget_->Resize(D2D1::SizeU(rc.right - rc.left, rc.bottom - rc.top));
+    }
     if (omnibox_ && sidebarVisible_) {
         MoveWindow(
             omnibox_,
-            kSidebarPadding, kSidebarPadding,
-            sidebarWidth_ - 2 * kSidebarPadding, kOmniboxHeight,
+            kSidebarPadding + 10, kOmniboxTop + 8,
+            sidebarWidth_ - 2 * kSidebarPadding - 20, kOmniboxHeight - 16,
             TRUE
         );
     }
@@ -295,57 +316,207 @@ void BrowserWindow::OnSize() {
     }
 }
 
-void BrowserWindow::OnPaint() {
-    PAINTSTRUCT ps;
-    HDC hdc = BeginPaint(hwnd_, &ps);
+D2D1_COLOR_F BrowserWindow::ToD2DColor(COLORREF c, float alpha) {
+    return D2D1::ColorF(
+        GetRValue(c) / 255.0f,
+        GetGValue(c) / 255.0f,
+        GetBValue(c) / 255.0f,
+        alpha
+    );
+}
+
+void BrowserWindow::InitDirect2D() {
+    D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2dFactory_.GetAddressOf());
+    DWriteCreateFactory(
+        DWRITE_FACTORY_TYPE_SHARED,
+        __uuidof(IDWriteFactory),
+        reinterpret_cast<IUnknown**>(dwriteFactory_.GetAddressOf())
+    );
+    if (dwriteFactory_) {
+        dwriteFactory_->CreateTextFormat(
+            L"Segoe UI Variable Text",
+            nullptr,
+            DWRITE_FONT_WEIGHT_NORMAL,
+            DWRITE_FONT_STYLE_NORMAL,
+            DWRITE_FONT_STRETCH_NORMAL,
+            13.5f,
+            L"en-us",
+            textFormat_.GetAddressOf()
+        );
+        if (textFormat_) {
+            textFormat_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            textFormat_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            DWRITE_TRIMMING trimming = {DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
+            textFormat_->SetTrimming(&trimming, nullptr);
+        }
+        dwriteFactory_->CreateTextFormat(
+            L"Segoe UI Variable Text",
+            nullptr,
+            DWRITE_FONT_WEIGHT_MEDIUM,
+            DWRITE_FONT_STYLE_NORMAL,
+            DWRITE_FONT_STRETCH_NORMAL,
+            13.0f,
+            L"en-us",
+            iconFormat_.GetAddressOf()
+        );
+        if (iconFormat_) {
+            iconFormat_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            iconFormat_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        }
+    }
+}
+
+void BrowserWindow::DiscardDeviceResources() {
+    renderTarget_.Reset();
+}
+
+void BrowserWindow::EnsureRenderTarget() {
+    if (renderTarget_ || !d2dFactory_) return;
     RECT rc;
     GetClientRect(hwnd_, &rc);
+    D2D1_SIZE_U size = D2D1::SizeU(rc.right - rc.left, rc.bottom - rc.top);
+    d2dFactory_->CreateHwndRenderTarget(
+        D2D1::RenderTargetProperties(),
+        D2D1::HwndRenderTargetProperties(hwnd_, size),
+        renderTarget_.GetAddressOf()
+    );
+}
 
-    const auto& theme = Design::CurrentTheme();
+LRESULT BrowserWindow::OnNcHitTest(int screenX, int screenY) {
+    RECT rc;
+    GetWindowRect(hwnd_, &rc);
+    bool left = screenX < rc.left + kResizeBorder;
+    bool right = screenX >= rc.right - kResizeBorder;
+    bool top = screenY < rc.top + kResizeBorder;
+    bool bottom = screenY >= rc.bottom - kResizeBorder;
 
-    if (sidebarVisible_) {
-        RECT sidebarRc = {0, 0, sidebarWidth_, rc.bottom};
-        HBRUSH bgBrush = CreateSolidBrush(theme.sidebarBg);
-        FillRect(hdc, &sidebarRc, bgBrush);
-        DeleteObject(bgBrush);
+    if (top && left) return HTTOPLEFT;
+    if (top && right) return HTTOPRIGHT;
+    if (bottom && left) return HTBOTTOMLEFT;
+    if (bottom && right) return HTBOTTOMRIGHT;
+    if (left) return HTLEFT;
+    if (right) return HTRIGHT;
+    if (top) return HTTOP;
+    if (bottom) return HTBOTTOM;
 
-        // Right border of sidebar
-        HPEN borderPen = CreatePen(PS_SOLID, 1, theme.border);
-        HPEN oldPen = static_cast<HPEN>(SelectObject(hdc, borderPen));
-        MoveToEx(hdc, sidebarWidth_ - 1, 0, nullptr);
-        LineTo(hdc, sidebarWidth_ - 1, rc.bottom);
-        SelectObject(hdc, oldPen);
-        DeleteObject(borderPen);
+    POINT pt = {screenX, screenY};
+    ScreenToClient(hwnd_, &pt);
+    if (sidebarVisible_ && pt.x < sidebarWidth_ && pt.y < kTitlebarHeight) {
+        // Leave room for the 3 window control buttons at x = 12..84
+        if (pt.x > 88) {
+            return HTCAPTION;
+        }
+    }
+    return HTCLIENT;
+}
 
-        SetBkMode(hdc, TRANSPARENT);
-        HFONT oldFont = static_cast<HFONT>(SelectObject(hdc, uiFont_));
+void BrowserWindow::OnPaint() {
+    PAINTSTRUCT ps;
+    BeginPaint(hwnd_, &ps);
+    EnsureRenderTarget();
 
-        for (size_t i = 0; i < tabs_.size(); ++i) {
-            int top = kTabListTop + static_cast<int>(i) * (kTabHeight + 4);
-            RECT tabRc = {kSidebarPadding, top, sidebarWidth_ - kSidebarPadding, top + kTabHeight};
+    if (renderTarget_) {
+        RECT rc;
+        GetClientRect(hwnd_, &rc);
+        const auto& theme = Design::CurrentTheme();
 
-            if (i == activeTabIndex_) {
-                HBRUSH activeBrush = CreateSolidBrush(theme.activeTabBg);
-                FillRect(hdc, &tabRc, activeBrush);
-                DeleteObject(activeBrush);
-            } else if (static_cast<int>(i) == hoveredTabIndex_) {
-                HBRUSH hoverBrush = CreateSolidBrush(theme.hoverTabBg);
-                FillRect(hdc, &tabRc, hoverBrush);
-                DeleteObject(hoverBrush);
+        renderTarget_->BeginDraw();
+        renderTarget_->Clear(ToD2DColor(theme.windowBg));
+
+        if (sidebarVisible_) {
+            Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
+            renderTarget_->CreateSolidColorBrush(ToD2DColor(theme.sidebarBg), brush.GetAddressOf());
+
+            D2D1_RECT_F sidebarRect = D2D1::RectF(0.0f, 0.0f, static_cast<float>(sidebarWidth_), static_cast<float>(rc.bottom));
+            renderTarget_->FillRectangle(sidebarRect, brush.Get());
+
+            // Sidebar right border
+            brush->SetColor(ToD2DColor(theme.border));
+            renderTarget_->DrawLine(
+                D2D1::Point2F(static_cast<float>(sidebarWidth_) - 0.5f, 0.0f),
+                D2D1::Point2F(static_cast<float>(sidebarWidth_) - 0.5f, static_cast<float>(rc.bottom)),
+                brush.Get(), 1.0f
+            );
+
+            // Window control dots (Close, Minimize, Maximize)
+            const COLORREF dotColors[3] = {RGB(255, 95, 86), RGB(255, 189, 46), RGB(39, 201, 63)};
+            for (int b = 0; b < 3; ++b) {
+                float cx = 20.0f + b * 22.0f;
+                float cy = 19.0f;
+                float r = (hoveredWinBtn_ == b) ? 6.5f : 5.5f;
+                brush->SetColor(ToD2DColor(dotColors[b]));
+                renderTarget_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r, r), brush.Get());
             }
 
-            SetTextColor(hdc, i == activeTabIndex_ ? theme.textPrimary : theme.textSecondary);
-            RECT textRc = {tabRc.left + 10, tabRc.top, tabRc.right - 26, tabRc.bottom};
-            std::wstring title = tabs_[i]->Title().empty() ? tabs_[i]->Url() : tabs_[i]->Title();
-            DrawTextW(hdc, title.c_str(), -1, &textRc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            // Rounded Omnibox container
+            D2D1_ROUNDED_RECT omniRect = D2D1::RoundedRect(
+                D2D1::RectF(
+                    static_cast<float>(kSidebarPadding),
+                    static_cast<float>(kOmniboxTop),
+                    static_cast<float>(sidebarWidth_ - kSidebarPadding),
+                    static_cast<float>(kOmniboxTop + kOmniboxHeight)
+                ),
+                kCornerRadius, kCornerRadius
+            );
+            brush->SetColor(ToD2DColor(theme.surfaceBg));
+            renderTarget_->FillRoundedRectangle(omniRect, brush.Get());
 
-            if (static_cast<int>(i) == hoveredTabIndex_ || i == activeTabIndex_) {
-                RECT closeRc = {tabRc.right - 22, tabRc.top, tabRc.right - 6, tabRc.bottom};
-                DrawTextW(hdc, L"×", -1, &closeRc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            // Tabs
+            for (size_t i = 0; i < tabs_.size(); ++i) {
+                float top = static_cast<float>(kTabListTop + static_cast<int>(i) * (kTabHeight + kTabGap));
+                D2D1_ROUNDED_RECT tabRect = D2D1::RoundedRect(
+                    D2D1::RectF(
+                        static_cast<float>(kSidebarPadding),
+                        top,
+                        static_cast<float>(sidebarWidth_ - kSidebarPadding),
+                        top + static_cast<float>(kTabHeight)
+                    ),
+                    kCornerRadius, kCornerRadius
+                );
+
+                if (i == activeTabIndex_) {
+                    brush->SetColor(ToD2DColor(theme.activeTabBg));
+                    renderTarget_->FillRoundedRectangle(tabRect, brush.Get());
+                } else if (static_cast<int>(i) == hoveredTabIndex_) {
+                    brush->SetColor(ToD2DColor(theme.hoverTabBg));
+                    renderTarget_->FillRoundedRectangle(tabRect, brush.Get());
+                }
+
+                if (textFormat_) {
+                    brush->SetColor(ToD2DColor(i == activeTabIndex_ ? theme.textPrimary : theme.textSecondary));
+                    std::wstring title = tabs_[i]->Title().empty() ? tabs_[i]->Url() : tabs_[i]->Title();
+                    D2D1_RECT_F textRect = D2D1::RectF(
+                        tabRect.rect.left + 12.0f,
+                        tabRect.rect.top,
+                        tabRect.rect.right - 28.0f,
+                        tabRect.rect.bottom
+                    );
+                    renderTarget_->DrawText(
+                        title.c_str(),
+                        static_cast<UINT32>(title.size()),
+                        textFormat_.Get(),
+                        textRect,
+                        brush.Get()
+                    );
+                }
+
+                if ((static_cast<int>(i) == hoveredTabIndex_ || i == activeTabIndex_) && iconFormat_) {
+                    brush->SetColor(ToD2DColor(theme.textSecondary));
+                    D2D1_RECT_F closeRect = D2D1::RectF(
+                        tabRect.rect.right - 26.0f,
+                        tabRect.rect.top,
+                        tabRect.rect.right - 6.0f,
+                        tabRect.rect.bottom
+                    );
+                    renderTarget_->DrawText(L"×", 1, iconFormat_.Get(), closeRect, brush.Get());
+                }
             }
         }
 
-        SelectObject(hdc, oldFont);
+        HRESULT hr = renderTarget_->EndDraw();
+        if (hr == D2DERR_RECREATE_TARGET) {
+            DiscardDeviceResources();
+        }
     }
 
     EndPaint(hwnd_, &ps);
@@ -367,6 +538,18 @@ bool BrowserWindow::IsCloseButtonAt(int x, int, size_t) const {
 }
 
 void BrowserWindow::OnLButtonDown(int x, int y) {
+    if (sidebarVisible_ && y >= 10 && y <= 28) {
+        for (int b = 0; b < 3; ++b) {
+            float cx = 20.0f + b * 22.0f;
+            if (x >= cx - 9 && x <= cx + 9) {
+                if (b == 0) PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+                else if (b == 1) ShowWindow(hwnd_, SW_MINIMIZE);
+                else if (b == 2) ShowWindow(hwnd_, IsZoomed(hwnd_) ? SW_RESTORE : SW_MAXIMIZE);
+                return;
+            }
+        }
+    }
+
     int idx = TabIndexAt(x, y);
     if (idx >= 0) {
         if (IsCloseButtonAt(x, y, static_cast<size_t>(idx))) {
@@ -378,9 +561,20 @@ void BrowserWindow::OnLButtonDown(int x, int y) {
 }
 
 void BrowserWindow::OnMouseMove(int x, int y) {
+    int winBtn = -1;
+    if (sidebarVisible_ && y >= 10 && y <= 28) {
+        for (int b = 0; b < 3; ++b) {
+            float cx = 20.0f + b * 22.0f;
+            if (x >= cx - 9 && x <= cx + 9) {
+                winBtn = b;
+                break;
+            }
+        }
+    }
     int idx = TabIndexAt(x, y);
-    if (idx != hoveredTabIndex_) {
+    if (idx != hoveredTabIndex_ || winBtn != hoveredWinBtn_) {
         hoveredTabIndex_ = idx;
+        hoveredWinBtn_ = winBtn;
         InvalidateRect(hwnd_, nullptr, FALSE);
     }
 }
