@@ -402,8 +402,8 @@ LRESULT BrowserWindow::OnNcHitTest(int screenX, int screenY) {
     POINT pt = {screenX, screenY};
     ScreenToClient(hwnd_, &pt);
     if (sidebarVisible_ && pt.x < sidebarWidth_ && pt.y < kTitlebarHeight) {
-        // Leave room for the 3 window control buttons at x = 12..84
-        if (pt.x > 88) {
+        // Leave room for the 3 Windows-style buttons on the top-right of the sidebar
+        if (pt.x < sidebarWidth_ - 90) {
             return HTCAPTION;
         }
     }
@@ -438,14 +438,22 @@ void BrowserWindow::OnPaint() {
                 brush.Get(), 1.0f
             );
 
-            // Window control dots (Close, Minimize, Maximize)
-            const COLORREF dotColors[3] = {RGB(255, 95, 86), RGB(255, 189, 46), RGB(39, 201, 63)};
+            // Windows-style controls (Minimize, Maximize, Close) on top-right of sidebar
+            const wchar_t* winIcons[3] = {L"─", L"□", L"×"};
             for (int b = 0; b < 3; ++b) {
-                float cx = 20.0f + b * 22.0f;
-                float cy = 19.0f;
-                float r = (hoveredWinBtn_ == b) ? 6.5f : 5.5f;
-                brush->SetColor(ToD2DColor(dotColors[b]));
-                renderTarget_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r, r), brush.Get());
+                float left = static_cast<float>(sidebarWidth_ - 90 + b * 30);
+                D2D1_ROUNDED_RECT btnRect = D2D1::RoundedRect(
+                    D2D1::RectF(left, 4.0f, left + 28.0f, 32.0f),
+                    6.0f, 6.0f
+                );
+                if (hoveredWinBtn_ == b) {
+                    brush->SetColor(b == 2 ? ToD2DColor(RGB(232, 17, 35)) : ToD2DColor(theme.hoverTabBg));
+                    renderTarget_->FillRoundedRectangle(btnRect, brush.Get());
+                }
+                if (iconFormat_) {
+                    brush->SetColor((hoveredWinBtn_ == 2 && b == 2) ? D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f) : ToD2DColor(theme.textSecondary));
+                    renderTarget_->DrawText(winIcons[b], 1, iconFormat_.Get(), btnRect.rect, brush.Get());
+                }
             }
 
             // Rounded Omnibox container
@@ -538,16 +546,12 @@ bool BrowserWindow::IsCloseButtonAt(int x, int, size_t) const {
 }
 
 void BrowserWindow::OnLButtonDown(int x, int y) {
-    if (sidebarVisible_ && y >= 10 && y <= 28) {
-        for (int b = 0; b < 3; ++b) {
-            float cx = 20.0f + b * 22.0f;
-            if (x >= cx - 9 && x <= cx + 9) {
-                if (b == 0) PostMessageW(hwnd_, WM_CLOSE, 0, 0);
-                else if (b == 1) ShowWindow(hwnd_, SW_MINIMIZE);
-                else if (b == 2) ShowWindow(hwnd_, IsZoomed(hwnd_) ? SW_RESTORE : SW_MAXIMIZE);
-                return;
-            }
-        }
+    if (sidebarVisible_ && y >= 4 && y <= 32 && x >= sidebarWidth_ - 90 && x < sidebarWidth_) {
+        int b = (x - (sidebarWidth_ - 90)) / 30;
+        if (b == 0) ShowWindow(hwnd_, SW_MINIMIZE);
+        else if (b == 1) ShowWindow(hwnd_, IsZoomed(hwnd_) ? SW_RESTORE : SW_MAXIMIZE);
+        else if (b == 2) PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+        return;
     }
 
     int idx = TabIndexAt(x, y);
@@ -562,14 +566,8 @@ void BrowserWindow::OnLButtonDown(int x, int y) {
 
 void BrowserWindow::OnMouseMove(int x, int y) {
     int winBtn = -1;
-    if (sidebarVisible_ && y >= 10 && y <= 28) {
-        for (int b = 0; b < 3; ++b) {
-            float cx = 20.0f + b * 22.0f;
-            if (x >= cx - 9 && x <= cx + 9) {
-                winBtn = b;
-                break;
-            }
-        }
+    if (sidebarVisible_ && y >= 4 && y <= 32 && x >= sidebarWidth_ - 90 && x < sidebarWidth_) {
+        winBtn = (x - (sidebarWidth_ - 90)) / 30;
     }
     int idx = TabIndexAt(x, y);
     if (idx != hoveredTabIndex_ || winBtn != hoveredWinBtn_) {
