@@ -47,6 +47,7 @@ public:
     void ResetZoom();
     void FocusWebView();
     void Find(const std::wstring& query, bool forward);
+    void SetRasterizationScale(double scale);
 
     bool HasFavicon() const { return !faviconPixels_.empty(); }
     UINT FaviconWidth() const { return faviconW_; }

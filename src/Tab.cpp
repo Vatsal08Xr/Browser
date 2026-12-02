@@ -45,6 +45,8 @@ void Tab::EnsureWebView(
                 controller_->get_CoreWebView2(&webview_);
                 controller_->put_Bounds(bounds);
                 controller_->put_IsVisible(isVisible_ ? TRUE : FALSE);
+                UINT dpi = GetDpiForWindow(parentHwnd);
+                if (dpi > 0) SetRasterizationScale(static_cast<double>(dpi) / 96.0);
 
                 if (onAccelerator) {
                     EventRegistrationToken accelToken;
@@ -453,4 +455,13 @@ void Tab::Find(const std::wstring& query, bool forward) {
     }
     std::wstring script = L"window.find('" + escaped + L"', false, " + (forward ? L"false" : L"true") + L", true, false, false, false);";
     webview_->ExecuteScript(script.c_str(), nullptr);
+}
+
+void Tab::SetRasterizationScale(double scale) {
+    if (!controller_) return;
+    ComPtr<ICoreWebView2Controller3> ctrl3;
+    if (SUCCEEDED(controller_->QueryInterface(IID_ICoreWebView2Controller3, reinterpret_cast<void**>(ctrl3.GetAddressOf()))) && ctrl3) {
+        ctrl3->put_ShouldDetectMonitorScaleChanges(TRUE);
+        ctrl3->put_RasterizationScale(scale);
+    }
 }

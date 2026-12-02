@@ -269,6 +269,33 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             ApplyTheme();
             InvalidateRect(hwnd_, nullptr, TRUE);
             return 0;
+        case WM_DPICHANGED: {
+            UINT newDpi = HIWORD(wParam);
+            if (newDpi == 0) newDpi = 96;
+            const RECT* suggested = reinterpret_cast<const RECT*>(lParam);
+            SetWindowPos(
+                hwnd_, nullptr,
+                suggested->left, suggested->top,
+                suggested->right - suggested->left, suggested->bottom - suggested->top,
+                SWP_NOZORDER | SWP_NOACTIVATE
+            );
+            if (renderTarget_) {
+                renderTarget_->SetDpi(static_cast<float>(newDpi), static_cast<float>(newDpi));
+            }
+            if (uiFont_) DeleteObject(uiFont_);
+            uiFont_ = CreateFontW(
+                -MulDiv(14, newDpi, 96), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI Variable Text"
+            );
+            if (omnibox_) SendMessageW(omnibox_, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), TRUE);
+            if (findBox_) SendMessageW(findBox_, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), TRUE);
+            if (!tabs_.empty()) {
+                tabs_[activeTabIndex_]->SetRasterizationScale(static_cast<double>(newDpi) / 96.0);
+            }
+            InvalidateRect(hwnd_, nullptr, TRUE);
+            return 0;
+        }
         case WM_DESTROY:
             SaveSession();
             DiscardDeviceResources();
