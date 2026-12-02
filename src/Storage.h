@@ -23,6 +23,8 @@ const std::vector<Entry>& GetBookmarks();
 void LoadHistory();
 bool SaveHistory();
 void AddHistory(const std::wstring& url, const std::wstring& title);
+void RemoveHistory(const std::wstring& url);
+void ClearHistory();
 const std::vector<Entry>& GetHistory();
 
 } // namespace Storage

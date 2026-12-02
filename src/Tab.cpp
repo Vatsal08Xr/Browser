@@ -9,6 +9,7 @@
 #include "SettingsPage.h"
 #include "Storage.h"
 #include <wincodec.h>
+#include <wincred.h>
 
 using Microsoft::WRL::ComPtr;
 
@@ -80,6 +81,11 @@ void Tab::EnsureWebView(
                     if (SUCCEEDED(webview_->get_Settings(&settings)) && settings) {
                         settings->put_IsStatusBarEnabled(FALSE);
                         settings->put_AreDefaultContextMenusEnabled(TRUE);
+                        ComPtr<ICoreWebView2Settings4> settings4;
+                        if (SUCCEEDED(settings->QueryInterface(IID_ICoreWebView2Settings4, reinterpret_cast<void**>(settings4.GetAddressOf()))) && settings4) {
+                            settings4->put_IsPasswordAutosaveEnabled(TRUE);
+                            settings4->put_IsGeneralAutofillEnabled(TRUE);
+                        }
                     }
 
                     EventRegistrationToken token;
@@ -206,7 +212,7 @@ void Tab::EnsureWebView(
                         );
                     }
 
-                    // 3. Thin, minimal scrollbar styling
+                    // 3. Thin, minimal scrollbar styling + password submit hook
                     webview_->AddScriptToExecuteOnDocumentCreated(
                         L"(function(){"
                         L"var s=document.createElement('style');"
@@ -215,6 +221,14 @@ void Tab::EnsureWebView(
                         L"::-webkit-scrollbar-thumb{background:rgba(128,128,128,0.35);border-radius:4px;}"
                         L"::-webkit-scrollbar-thumb:hover{background:rgba(128,128,128,0.55);}';"
                         L"(document.head||document.documentElement).appendChild(s);"
+                        L"document.addEventListener('submit',function(e){"
+                        L"var f=e.target;if(!f)return;"
+                        L"var p=f.querySelector('input[type=password]');"
+                        L"if(!p||!p.value)return;"
+                        L"var u=f.querySelector('input[type=email],input[type=text],input[name*=user]');"
+                        L"if(window.chrome&&window.chrome.webview){"
+                        L"window.chrome.webview.postMessage('save-cred:'+location.host+'\\t'+(u?u.value:'')+'\\t'+p.value);"
+                        L"}},true);"
                         L"})();",
                         nullptr
                     );
@@ -251,6 +265,31 @@ void Tab::EnsureWebView(
                                     else if (msg.rfind(L"startupUrl:", 0) == 0) Settings::SetStartupUrl(msg.substr(11));
                                     else if (msg.rfind(L"remove-bookmark:", 0) == 0) {
                                         Storage::RemoveBookmark(msg.substr(16));
+                                        return S_OK;
+                                    } else if (msg.rfind(L"remove-history:", 0) == 0) {
+                                        Storage::RemoveHistory(msg.substr(15));
+                                        return S_OK;
+                                    } else if (msg.rfind(L"save-cred:", 0) == 0) {
+                                        std::wstring payload = msg.substr(10);
+                                        size_t t1 = payload.find(L'\t');
+                                        size_t t2 = (t1 != std::wstring::npos) ? payload.find(L'\t', t1 + 1) : std::wstring::npos;
+                                        if (t1 != std::wstring::npos && t2 != std::wstring::npos) {
+                                            std::wstring host = payload.substr(0, t1);
+                                            std::wstring user = payload.substr(t1 + 1, t2 - t1 - 1);
+                                            std::wstring pass = payload.substr(t2 + 1);
+                                            std::wstring prompt = L"Save password for " + host + L"?";
+                                            if (MessageBoxW(parentHwnd, prompt.c_str(), L"Search", MB_YESNO | MB_ICONQUESTION) == IDYES) {
+                                                std::wstring target = L"SearchBrowser:" + host;
+                                                CREDENTIALW cred = {};
+                                                cred.Type = CRED_TYPE_GENERIC;
+                                                cred.TargetName = const_cast<LPWSTR>(target.c_str());
+                                                cred.CredentialBlobSize = static_cast<DWORD>(pass.size() * sizeof(wchar_t));
+                                                cred.CredentialBlob = reinterpret_cast<LPBYTE>(const_cast<LPWSTR>(pass.c_str()));
+                                                cred.Persist = CRED_PERSIST_LOCAL_MACHINE;
+                                                cred.UserName = const_cast<LPWSTR>(user.c_str());
+                                                CredWriteW(&cred, 0);
+                                            }
+                                        }
                                         return S_OK;
                                     }
                                     Settings::Save();

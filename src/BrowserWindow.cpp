@@ -15,6 +15,7 @@ namespace {
 constexpr wchar_t kWindowClass[] = L"SearchBrowserWindow";
 constexpr int kOmniboxId = 1001;
 constexpr int kFindBoxId = 1002;
+constexpr int kCmdBoxId = 1003;
 constexpr UINT_PTR kToastTimerId = 1;
 constexpr UINT_PTR kHoverTimerId = 2;
 constexpr int kSidebarPadding = 12;
@@ -230,6 +231,9 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             if (HIWORD(wParam) == EN_CHANGE && LOWORD(wParam) == kOmniboxId) {
                 UpdateAutocomplete();
                 InvalidateRect(hwnd_, nullptr, FALSE);
+            } else if (HIWORD(wParam) == EN_CHANGE && LOWORD(wParam) == kCmdBoxId) {
+                UpdateCommandPalette();
+                InvalidateRect(hwnd_, nullptr, FALSE);
             }
             return 0;
         case WM_MOUSEMOVE:
@@ -258,7 +262,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             return 0;
         case WM_CTLCOLOREDIT: {
-            if (reinterpret_cast<HWND>(lParam) == omnibox_ || reinterpret_cast<HWND>(lParam) == findBox_) {
+            if (reinterpret_cast<HWND>(lParam) == omnibox_ || reinterpret_cast<HWND>(lParam) == findBox_ || reinterpret_cast<HWND>(lParam) == cmdBox_) {
                 HDC hdc = reinterpret_cast<HDC>(wParam);
                 const auto& theme = Design::CurrentTheme();
                 SetTextColor(hdc, theme.textPrimary);
@@ -352,6 +356,16 @@ void BrowserWindow::OnCreate() {
     );
     SendMessageW(findBox_, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), TRUE);
     SendMessageW(findBox_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Find in page..."));
+
+    cmdBox_ = CreateWindowExW(
+        0, L"EDIT", L"",
+        WS_CHILD | ES_AUTOHSCROLL,
+        DipToPx(kSidebarPadding + 8), DipToPx(kTabListTop + 4),
+        DipToPx(sidebarWidth_ - 2 * kSidebarPadding - 16), DipToPx(26),
+        hwnd_, reinterpret_cast<HMENU>(kCmdBoxId), nullptr, nullptr
+    );
+    SendMessageW(cmdBox_, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), TRUE);
+    SendMessageW(cmdBox_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Type a command..."));
 
     InitWebViewEnvironment();
 
@@ -713,6 +727,64 @@ void BrowserWindow::UpdateAutocomplete() {
     }
 }
 
+void BrowserWindow::UpdateCommandPalette() {
+    static const std::vector<std::pair<int, std::wstring>> kAllCmds = {
+        {1, L"New Tab"},
+        {2, L"Toggle Dark Mode"},
+        {3, L"Clear History"},
+        {4, L"Open Settings"},
+        {5, L"Open History"},
+        {6, L"Open Bookmarks"},
+        {7, L"Toggle Sidebar"},
+    };
+    cmdFiltered_.clear();
+    cmdSelectedIndex_ = 0;
+    std::wstring q;
+    if (cmdBox_) {
+        int len = GetWindowTextLengthW(cmdBox_);
+        if (len > 0) {
+            q.resize(len);
+            GetWindowTextW(cmdBox_, q.data(), len + 1);
+            std::transform(q.begin(), q.end(), q.begin(), ::towlower);
+        }
+    }
+    for (const auto& c : kAllCmds) {
+        if (q.empty()) {
+            cmdFiltered_.push_back(c);
+        } else {
+            std::wstring lbl = c.second;
+            std::transform(lbl.begin(), lbl.end(), lbl.begin(), ::towlower);
+            if (lbl.find(q) != std::wstring::npos) cmdFiltered_.push_back(c);
+        }
+    }
+}
+
+void BrowserWindow::ExecuteCommand(int id) {
+    cmdPaletteOpen_ = false;
+    ShowWindow(cmdBox_, SW_HIDE);
+    if (id == 1) {
+        CreateTab(L"about:blank", true);
+        FocusOmnibox();
+    } else if (id == 2) {
+        Settings::SetDarkMode(!Settings::IsDarkMode());
+        Settings::Save();
+        ApplyTheme();
+    } else if (id == 3) {
+        Storage::ClearHistory();
+        toastText_ = L"History Cleared";
+        SetTimer(hwnd_, kToastTimerId, 2000, nullptr);
+    } else if (id == 4) {
+        CreateTab(L"search://settings", true);
+    } else if (id == 5) {
+        CreateTab(L"search://history", true);
+    } else if (id == 6) {
+        CreateTab(L"search://bookmarks", true);
+    } else if (id == 7) {
+        ToggleSidebar();
+    }
+    InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
 void BrowserWindow::OnPaint() {
     PAINTSTRUCT ps;
     BeginPaint(hwnd_, &ps);
@@ -964,6 +1036,29 @@ void BrowserWindow::OnPaint() {
                     renderTarget_->DrawText(L"↑", 1, iconFormat_.Get(), D2D1::RectF(findBg.rect.right - 66, findBg.rect.top, findBg.rect.right - 44, findBg.rect.bottom), brush.Get());
                     renderTarget_->DrawText(L"↓", 1, iconFormat_.Get(), D2D1::RectF(findBg.rect.right - 44, findBg.rect.top, findBg.rect.right - 22, findBg.rect.bottom), brush.Get());
                     renderTarget_->DrawText(L"×", 1, iconFormat_.Get(), D2D1::RectF(findBg.rect.right - 22, findBg.rect.top, findBg.rect.right, findBg.rect.bottom), brush.Get());
+                }
+            }
+
+            // Command Palette overlay (Ctrl+Shift+P)
+            if (cmdPaletteOpen_ && textFormat_) {
+                float cpTop = static_cast<float>(kTabListTop);
+                float cpH = static_cast<float>(40 + cmdFiltered_.size() * 28);
+                D2D1_ROUNDED_RECT cpBg = D2D1::RoundedRect(
+                    D2D1::RectF(static_cast<float>(kSidebarPadding), cpTop, static_cast<float>(sidebarWidth_ - kSidebarPadding), cpTop + cpH),
+                    8.0f, 8.0f
+                );
+                brush->SetColor(ToD2DColor(theme.surfaceBg));
+                renderTarget_->FillRoundedRectangle(cpBg, brush.Get());
+                brush->SetColor(ToD2DColor(theme.accent));
+                renderTarget_->DrawRoundedRectangle(cpBg, brush.Get(), 1.0f);
+                for (size_t i = 0; i < cmdFiltered_.size(); ++i) {
+                    D2D1_RECT_F r = D2D1::RectF(cpBg.rect.left + 6, cpTop + 36 + i * 28.0f, cpBg.rect.right - 6, cpTop + 36 + (i + 1) * 28.0f);
+                    if (static_cast<int>(i) == cmdSelectedIndex_) {
+                        brush->SetColor(ToD2DColor(theme.hoverTabBg));
+                        renderTarget_->FillRoundedRectangle(D2D1::RoundedRect(r, 4.0f, 4.0f), brush.Get());
+                    }
+                    brush->SetColor(ToD2DColor(theme.textPrimary));
+                    renderTarget_->DrawText(cmdFiltered_[i].second.c_str(), static_cast<UINT32>(cmdFiltered_[i].second.size()), textFormat_.Get(), D2D1::RectF(r.left + 8, r.top, r.right - 8, r.bottom), brush.Get());
                 }
             }
 
@@ -1496,6 +1591,29 @@ bool BrowserWindow::HandleAccelerator(MSG* msg) {
 }
 
 bool BrowserWindow::HandleShortcut(UINT vk, bool ctrl, bool alt) {
+    if (cmdPaletteOpen_) {
+        if (vk == VK_ESCAPE) {
+            cmdPaletteOpen_ = false;
+            ShowWindow(cmdBox_, SW_HIDE);
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return true;
+        }
+        if (vk == VK_DOWN && !cmdFiltered_.empty()) {
+            cmdSelectedIndex_ = (cmdSelectedIndex_ + 1) % static_cast<int>(cmdFiltered_.size());
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return true;
+        }
+        if (vk == VK_UP && !cmdFiltered_.empty()) {
+            int n = static_cast<int>(cmdFiltered_.size());
+            cmdSelectedIndex_ = (cmdSelectedIndex_ <= 0) ? (n - 1) : (cmdSelectedIndex_ - 1);
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return true;
+        }
+        if (vk == VK_RETURN && cmdSelectedIndex_ >= 0 && static_cast<size_t>(cmdSelectedIndex_) < cmdFiltered_.size()) {
+            ExecuteCommand(cmdFiltered_[cmdSelectedIndex_].first);
+            return true;
+        }
+    }
     if (vk == VK_ESCAPE) {
         if (findOpen_) {
             findOpen_ = false;
@@ -1527,6 +1645,19 @@ bool BrowserWindow::HandleShortcut(UINT vk, bool ctrl, bool alt) {
             case 'S':
                 ToggleSidebar();
                 return true;
+            case 'P':
+                if ((GetKeyState(VK_SHIFT) & 0x8000) != 0) {
+                    cmdPaletteOpen_ = !cmdPaletteOpen_;
+                    ShowWindow(cmdBox_, cmdPaletteOpen_ ? SW_SHOW : SW_HIDE);
+                    if (cmdPaletteOpen_) {
+                        SetWindowTextW(cmdBox_, L"");
+                        UpdateCommandPalette();
+                        SetFocus(cmdBox_);
+                    }
+                    InvalidateRect(hwnd_, nullptr, FALSE);
+                    return true;
+                }
+                break;
             case 'F':
                 findOpen_ = !findOpen_;
                 ShowWindow(findBox_, findOpen_ ? SW_SHOW : SW_HIDE);

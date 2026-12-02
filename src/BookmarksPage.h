@@ -41,7 +41,9 @@ inline std::wstring GetHtml(bool dark) {
         L"button{padding:6px 12px;border-radius:6px;border:1px solid "; html += border;
         html += L";background:transparent;color:"; html += muted; html += L";cursor:pointer;font-size:12px;}"
         L"button:hover{color:#ef4444;border-color:#ef4444;}"
-        L"</style></head><body><div class='wrap'><h1>Bookmarks</h1>";
+        L"</style></head><body><div class='wrap'><h1>Bookmarks</h1>"
+        L"<input id='q' type='text' placeholder='Search bookmarks...' oninput=\"var v=this.value.toLowerCase();document.querySelectorAll('.row').forEach(r=>r.style.display=r.textContent.toLowerCase().includes(v)?'flex':'none');\" "
+        L"style='width:100%;padding:10px 12px;margin-bottom:16px;border-radius:8px;border:1px solid "; html += border; html += L";background:"; html += surface; html += L";color:"; html += fg; html += L";outline:none;'>";
 
     const auto& list = Storage::GetBookmarks();
     if (list.empty()) {

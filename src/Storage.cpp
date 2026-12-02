@@ -173,6 +173,16 @@ void AddHistory(const std::wstring& url, const std::wstring& title) {
     SaveHistory();
 }
 
+void RemoveHistory(const std::wstring& url) {
+    std::erase_if(g_history, [&](const Entry& e) { return e.url == url; });
+    SaveHistory();
+}
+
+void ClearHistory() {
+    g_history.clear();
+    SaveHistory();
+}
+
 const std::vector<Entry>& GetHistory() { return g_history; }
 
 } // namespace Storage

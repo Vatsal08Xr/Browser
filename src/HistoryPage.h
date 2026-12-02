@@ -37,7 +37,9 @@ inline std::wstring GetHtml(bool dark) {
         L".item:hover{border-color:#3b82f6;}"
         L".title{font-size:14px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px;}"
         L".url{font-size:12px;color:"; html += muted; html += L";overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px;}"
-        L"</style></head><body><div class='wrap'><h1>History</h1>";
+        L"<div class='wrap'><h1>History</h1>"
+        L"<input id='q' type='text' placeholder='Search history...' oninput=\"var v=this.value.toLowerCase();document.querySelectorAll('.row').forEach(r=>r.style.display=r.textContent.toLowerCase().includes(v)?'flex':'none');\" "
+        L"style='width:100%;padding:10px 12px;margin-bottom:16px;border-radius:8px;border:1px solid "; html += border; html += L";background:"; html += surface; html += L";color:"; html += fg; html += L";outline:none;'>";
 
     const auto& hist = Storage::GetHistory();
     if (hist.empty()) {
@@ -46,9 +48,13 @@ inline std::wstring GetHtml(bool dark) {
         for (const auto& h : hist) {
             std::wstring url = EscapeHtml(h.url);
             std::wstring title = EscapeHtml(h.title.empty() ? h.url : h.title);
-            html += L"<a class='item' href='"; html += url; html += L"'>"
+            html += L"<div class='row' style='display:flex;align-items:center;gap:10px;margin-bottom:8px;'>"
+                    L"<a class='item' style='flex:1;margin-bottom:0;' href='"; html += url; html += L"'>"
                     L"<span class='title'>"; html += title; html += L"</span>"
-                    L"<span class='url'>"; html += url; html += L"</span></a>";
+                    L"<span class='url'>"; html += url; html += L"</span></a>"
+                    L"<button data-url=\""; html += url; html += L"\" onclick=\"window.chrome.webview.postMessage('remove-history:'+this.dataset.url);this.closest('.row').remove();\" "
+                    L"style='padding:8px 12px;border-radius:8px;border:1px solid "; html += border; html += L";background:transparent;color:"; html += muted; html += L";cursor:pointer;'>Delete</button>"
+                    L"</div>";
         }
     }
     html += L"</div></body></html>";

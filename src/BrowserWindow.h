@@ -43,6 +43,8 @@ private:
     int DipToPx(int dip) const;
     int PxToDip(int px) const;
     void UpdateAutocomplete();
+    void UpdateCommandPalette();
+    void ExecuteCommand(int id);
     void DrawBookmarkRibbon(ID2D1SolidColorBrush* brush, float cx, float cy, bool filled, D2D1_COLOR_F color);
     D2D1_RECT_F GetBookmarkPopupRect(const RECT& rc) const;
     static D2D1_COLOR_F ToD2DColor(COLORREF c, float alpha = 1.0f);
@@ -64,6 +66,7 @@ private:
     HWND hwnd_ = nullptr;
     HWND omnibox_ = nullptr;
     HWND findBox_ = nullptr;
+    HWND cmdBox_ = nullptr;
     HFONT uiFont_ = nullptr;
     HBRUSH omniboxBrush_ = nullptr;
 
@@ -92,6 +95,9 @@ private:
     int dragCurrentY_ = 0;
     bool isDragging_ = false;
     bool findOpen_ = false;
+    bool cmdPaletteOpen_ = false;
+    int cmdSelectedIndex_ = 0;
+    std::vector<std::pair<int, std::wstring>> cmdFiltered_;
 
     std::vector<float> tabHoverAlpha_;
     std::vector<Storage::Entry> autocompleteItems_;
