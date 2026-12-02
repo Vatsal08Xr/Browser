@@ -443,6 +443,10 @@ void Tab::Navigate(const std::wstring& url) {
 }
 
 void Tab::Reload() {
+    if (url_.rfind(L"search://", 0) == 0 || url_ == L"about:blank" || url_.empty()) {
+        Navigate(url_);
+        return;
+    }
     if (webview_) webview_->Reload();
 }
 

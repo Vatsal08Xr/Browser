@@ -697,7 +697,7 @@ D2D1_RECT_F BrowserWindow::GetBookmarkPopupRect(const RECT& rc) const {
     float topSectionH = (count == 0) ? 44.0f : (16.0f + count * 30.0f);
     float actionsH = 76.0f; // 2 rows of 34px + 8px padding
     float totalH = topSectionH + 1.0f + actionsH;
-    float bottom = static_cast<float>(rc.bottom - 52);
+    float bottom = static_cast<float>(PxToDip(rc.bottom) - 52);
     float top = std::max(12.0f, bottom - totalH);
     return D2D1::RectF(
         static_cast<float>(kSidebarPadding),
@@ -1518,7 +1518,7 @@ void BrowserWindow::OnMouseMove(int pxX, int pxY) {
         auto invBtn = [&](int b) {
             if (b < 0) return;
             int bx = kSidebarPadding + b * 38;
-            RECT r = {bx, bottomY, bx + 32, bottomY + 32};
+            RECT r = {DipToPx(bx), DipToPx(bottomY), DipToPx(bx + 32), DipToPx(bottomY + 32)};
             InvalidateRect(hwnd_, &r, FALSE);
         };
         invBtn(hoveredBottomBtn_);
@@ -1550,41 +1550,22 @@ void BrowserWindow::OnMouseMove(int pxX, int pxY) {
         }
         if (popItem != hoveredPopupItem_) {
             hoveredPopupItem_ = popItem;
-            RECT pr = {static_cast<LONG>(pop.left), static_cast<LONG>(pop.top), static_cast<LONG>(pop.right), static_cast<LONG>(pop.bottom)};
+            RECT pr = {
+                DipToPx(static_cast<int>(pop.left)),
+                DipToPx(static_cast<int>(pop.top)),
+                DipToPx(static_cast<int>(pop.right)),
+                DipToPx(static_cast<int>(pop.bottom))
+            };
             InvalidateRect(hwnd_, &pr, FALSE);
         }
         return;
-    }
-
-    if (findOpen_ && sidebarVisible_ && y >= kTabListTop - 2 && y <= kTabListTop + 28) {
-        int right = sidebarWidth_ - kSidebarPadding;
-        if (x >= right - 66 && x < right - 44 && !tabs_.empty()) {
-            int len = GetWindowTextLengthW(findBox_);
-            std::wstring q(len, L'\0');
-            if (len > 0) GetWindowTextW(findBox_, q.data(), len + 1);
-            tabs_[activeTabIndex_]->Find(q, false);
-            return;
-        }
-        if (x >= right - 44 && x < right - 22 && !tabs_.empty()) {
-            int len = GetWindowTextLengthW(findBox_);
-            std::wstring q(len, L'\0');
-            if (len > 0) GetWindowTextW(findBox_, q.data(), len + 1);
-            tabs_[activeTabIndex_]->Find(q, true);
-            return;
-        }
-        if (x >= right - 22 && x <= right) {
-            findOpen_ = false;
-            ShowWindow(findBox_, SW_HIDE);
-            InvalidateRect(hwnd_, nullptr, FALSE);
-            return;
-        }
     }
 
     int idx = TabIndexAt(x, y);
 
     if (navBtn != hoveredNavBtn_) {
         hoveredNavBtn_ = navBtn;
-        RECT navArea = {0, kNavRowTop, sidebarWidth_, kNavRowTop + kNavBtnSize};
+        RECT navArea = {0, DipToPx(kNavRowTop), DipToPx(sidebarWidth_), DipToPx(kNavRowTop + kNavBtnSize)};
         InvalidateRect(hwnd_, &navArea, FALSE);
     }
     if (idx != hoveredTabIndex_) {
