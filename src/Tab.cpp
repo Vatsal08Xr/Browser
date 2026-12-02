@@ -187,6 +187,19 @@ void Tab::EnsureWebView(
                         );
                     }
 
+                    // 3. Thin, minimal scrollbar styling
+                    webview_->AddScriptToExecuteOnDocumentCreated(
+                        L"(function(){"
+                        L"var s=document.createElement('style');"
+                        L"s.textContent='::-webkit-scrollbar{width:8px;height:8px;}"
+                        L"::-webkit-scrollbar-track{background:transparent;}"
+                        L"::-webkit-scrollbar-thumb{background:rgba(128,128,128,0.35);border-radius:4px;}"
+                        L"::-webkit-scrollbar-thumb:hover{background:rgba(128,128,128,0.55);}';"
+                        L"(document.head||document.documentElement).appendChild(s);"
+                        L"})();",
+                        nullptr
+                    );
+
                     if (!url_.empty() && url_ != L"about:blank") {
                         webview_->Navigate(url_.c_str());
                     } else {

@@ -10,9 +10,11 @@
 namespace {
 constexpr wchar_t kWindowClass[] = L"SearchBrowserWindow";
 constexpr int kOmniboxId = 1001;
-constexpr int kOmniboxHeight = 34;
 constexpr int kSidebarPadding = 12;
-constexpr int kOmniboxTop = kSidebarPadding;
+constexpr int kNavRowTop = 10;
+constexpr int kNavRowHeight = 26;
+constexpr int kOmniboxTop = kNavRowTop + kNavRowHeight + 8;
+constexpr int kOmniboxHeight = 34;
 constexpr int kTabHeight = 34;
 constexpr int kTabGap = 4;
 constexpr int kTabListTop = kOmniboxTop + kOmniboxHeight + 12;
@@ -104,6 +106,12 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
         case WM_LBUTTONDOWN:
             OnLButtonDown(LOWORD(lParam), HIWORD(lParam));
+            return 0;
+        case WM_LBUTTONUP:
+            OnLButtonUp(LOWORD(lParam), HIWORD(lParam));
+            return 0;
+        case WM_MBUTTONDOWN:
+            OnMButtonDown(LOWORD(lParam), HIWORD(lParam));
             return 0;
         case WM_MOUSEMOVE:
             OnMouseMove(LOWORD(lParam), HIWORD(lParam));
@@ -403,6 +411,26 @@ void BrowserWindow::OnPaint() {
                 brush.Get(), 1.0f
             );
 
+            // Minimal navigation buttons (Back, Forward, Reload) + New Tab (+)
+            const wchar_t* navIcons[4] = {L"←", L"→", L"↻", L"+"};
+            for (int b = 0; b < 4; ++b) {
+                float left = (b < 3)
+                    ? static_cast<float>(kSidebarPadding + b * 30)
+                    : static_cast<float>(sidebarWidth_ - kSidebarPadding - 26);
+                D2D1_ROUNDED_RECT btnRect = D2D1::RoundedRect(
+                    D2D1::RectF(left, static_cast<float>(kNavRowTop), left + 26.0f, static_cast<float>(kNavRowTop + kNavRowHeight)),
+                    6.0f, 6.0f
+                );
+                if (hoveredNavBtn_ == b) {
+                    brush->SetColor(ToD2DColor(theme.hoverTabBg));
+                    renderTarget_->FillRoundedRectangle(btnRect, brush.Get());
+                }
+                if (iconFormat_) {
+                    brush->SetColor(ToD2DColor(theme.textSecondary));
+                    renderTarget_->DrawText(navIcons[b], 1, iconFormat_.Get(), btnRect.rect, brush.Get());
+                }
+            }
+
             // Rounded Omnibox container
             D2D1_ROUNDED_RECT omniRect = D2D1::RoundedRect(
                 D2D1::RectF(
@@ -517,20 +545,89 @@ bool BrowserWindow::IsCloseButtonAt(int x, int, size_t) const {
 }
 
 void BrowserWindow::OnLButtonDown(int x, int y) {
+    if (sidebarVisible_ && y >= kNavRowTop && y <= kNavRowTop + kNavRowHeight) {
+        for (int b = 0; b < 4; ++b) {
+            int left = (b < 3) ? (kSidebarPadding + b * 30) : (sidebarWidth_ - kSidebarPadding - 26);
+            if (x >= left && x <= left + 26) {
+                if (b == 0 && !tabs_.empty()) tabs_[activeTabIndex_]->GoBack();
+                else if (b == 1 && !tabs_.empty()) tabs_[activeTabIndex_]->GoForward();
+                else if (b == 2 && !tabs_.empty()) tabs_[activeTabIndex_]->Reload();
+                else if (b == 3) {
+                    CreateTab(L"about:blank", true);
+                    FocusOmnibox();
+                }
+                return;
+            }
+        }
+    }
+
     int idx = TabIndexAt(x, y);
     if (idx >= 0) {
         if (IsCloseButtonAt(x, y, static_cast<size_t>(idx))) {
             CloseTab(static_cast<size_t>(idx));
         } else {
+            draggingTabIndex_ = idx;
+            dragStartY_ = y;
+            isDragging_ = false;
+            SetCapture(hwnd_);
             SwitchToTab(static_cast<size_t>(idx));
         }
     }
 }
 
-void BrowserWindow::OnMouseMove(int x, int y) {
+void BrowserWindow::OnLButtonUp(int, int) {
+    if (draggingTabIndex_ >= 0) {
+        ReleaseCapture();
+        draggingTabIndex_ = -1;
+        isDragging_ = false;
+    }
+}
+
+void BrowserWindow::OnMButtonDown(int x, int y) {
     int idx = TabIndexAt(x, y);
-    if (idx != hoveredTabIndex_) {
+    if (idx >= 0) {
+        CloseTab(static_cast<size_t>(idx));
+    }
+}
+
+void BrowserWindow::OnMouseMove(int x, int y) {
+    if (draggingTabIndex_ >= 0) {
+        if (!isDragging_ && std::abs(y - dragStartY_) > 6) {
+            isDragging_ = true;
+        }
+        if (isDragging_ && !tabs_.empty()) {
+            int target = (y - kTabListTop) / (kTabHeight + kTabGap);
+            if (target < 0) target = 0;
+            if (target >= static_cast<int>(tabs_.size())) target = static_cast<int>(tabs_.size()) - 1;
+            if (target != draggingTabIndex_) {
+                std::swap(tabs_[draggingTabIndex_], tabs_[target]);
+                if (static_cast<int>(activeTabIndex_) == draggingTabIndex_) {
+                    activeTabIndex_ = static_cast<size_t>(target);
+                } else if (static_cast<int>(activeTabIndex_) == target) {
+                    activeTabIndex_ = static_cast<size_t>(draggingTabIndex_);
+                }
+                draggingTabIndex_ = target;
+                InvalidateRect(hwnd_, nullptr, FALSE);
+            }
+        }
+        return;
+    }
+
+    int navBtn = -1;
+    if (sidebarVisible_ && y >= kNavRowTop && y <= kNavRowTop + kNavRowHeight) {
+        for (int b = 0; b < 4; ++b) {
+            int left = (b < 3) ? (kSidebarPadding + b * 30) : (sidebarWidth_ - kSidebarPadding - 26);
+            if (x >= left && x <= left + 26) {
+                navBtn = b;
+                break;
+            }
+        }
+    }
+
+    int idx = TabIndexAt(x, y);
+    if (idx != hoveredTabIndex_ || navBtn != hoveredNavBtn_) {
         hoveredTabIndex_ = idx;
+        hoveredNavBtn_ = navBtn;
         InvalidateRect(hwnd_, nullptr, FALSE);
     }
 }

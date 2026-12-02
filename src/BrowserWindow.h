@@ -29,6 +29,8 @@ private:
     void OnSize();
     void OnPaint();
     void OnLButtonDown(int x, int y);
+    void OnLButtonUp(int x, int y);
+    void OnMButtonDown(int x, int y);
     void OnMouseMove(int x, int y);
     void OnCommand(WORD id);
     LRESULT OnNcHitTest(int screenX, int screenY);
@@ -71,5 +73,8 @@ private:
     bool sidebarVisible_ = true;
     int sidebarWidth_ = 236;
     int hoveredTabIndex_ = -1;
-    int hoveredWinBtn_ = -1; // 0=close, 1=min, 2=max
+    int hoveredNavBtn_ = -1; // 0=Back, 1=Forward, 2=Reload, 3=NewTab
+    int draggingTabIndex_ = -1;
+    int dragStartY_ = 0;
+    bool isDragging_ = false;
 };
