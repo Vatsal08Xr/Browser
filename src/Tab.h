@@ -1,0 +1,50 @@
+#pragma once
+
+#include <windows.h>
+#include <wrl.h>
+#include <WebView2.h>
+#include <string>
+#include <functional>
+
+class Tab {
+public:
+    Tab(uint64_t id, const std::wstring& url = L"about:blank");
+    ~Tab();
+
+    uint64_t Id() const { return id_; }
+    const std::wstring& Title() const { return title_; }
+    const std::wstring& Url() const { return url_; }
+    bool IsLoaded() const { return controller_ != nullptr; }
+    bool IsLoading() const { return isLoading_; }
+
+    void SetTitle(const std::wstring& title) { title_ = title; }
+    void SetUrl(const std::wstring& url) { url_ = url; }
+
+    // Lazily initializes WebView2 controller for this tab when first activated.
+    void EnsureWebView(
+        HWND parentHwnd,
+        ICoreWebView2Environment* env,
+        const RECT& bounds,
+        std::function<void(Tab*)> onStateChanged
+    );
+
+    void SetBounds(const RECT& bounds);
+    void Show(bool visible);
+    void Navigate(const std::wstring& url);
+    void Reload();
+    void GoBack();
+    void GoForward();
+    bool CanGoBack() const;
+    bool CanGoForward() const;
+
+private:
+    uint64_t id_;
+    std::wstring title_ = L"New Tab";
+    std::wstring url_;
+    bool isLoading_ = false;
+    bool isInitializing_ = false;
+    bool isVisible_ = false;
+
+    Microsoft::WRL::ComPtr<ICoreWebView2Controller> controller_;
+    Microsoft::WRL::ComPtr<ICoreWebView2> webview_;
+};

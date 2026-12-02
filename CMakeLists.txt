@@ -1,0 +1,58 @@
+cmake_minimum_required(VERSION 3.20)
+project(SearchWin VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+if(WIN32)
+    add_compile_definitions(UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+endif()
+
+# Fetch WebView2 NuGet / header package or use local SDK if provided
+include(FetchContent)
+FetchContent_Declare(
+    webview2
+    URL https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2903.40
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+FetchContent_MakeAvailable(webview2)
+
+add_executable(Search WIN32
+    src/main.cpp
+    src/BrowserWindow.cpp
+    src/Tab.cpp
+    src/Omnibox.cpp
+    resources/app.manifest
+)
+
+target_include_directories(Search PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${webview2_SOURCE_DIR}/build/native/include
+)
+
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    set(WEBVIEW2_ARCH "x64")
+else()
+    set(WEBVIEW2_ARCH "x86")
+endif()
+
+target_link_libraries(Search PRIVATE
+    ${webview2_SOURCE_DIR}/build/native/${WEBVIEW2_ARCH}/WebView2LoaderStatic.lib
+    user32
+    gdi32
+    dwmapi
+    uxtheme
+    ole32
+    oleaut32
+    shlwapi
+    shell32
+    advapi32
+)
+
+if(MSVC)
+    target_compile_options(Search PRIVATE /W4 /utf-8 $<$<CONFIG:Release>:/O1 /GL>)
+    target_link_options(Search PRIVATE $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF>)
+else()
+    target_compile_options(Search PRIVATE -Wall -Wextra $<$<CONFIG:Release>:-Os>)
+endif()
