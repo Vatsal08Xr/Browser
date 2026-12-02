@@ -37,7 +37,7 @@ void Tab::EnsureWebView(
     env->CreateCoreWebView2Controller(
         parentHwnd,
         MakeCallback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
-            [this, parentHwnd, env, bounds, onStateChanged, onAccelerator, onDownload](HRESULT result, ICoreWebView2Controller* controller) -> HRESULT {
+                            [this, parentHwnd, env, bounds, onStateChanged, onAccelerator, onDownload](HRESULT result, ICoreWebView2Controller* controller) -> HRESULT {
                 isInitializing_ = false;
                 if (FAILED(result) || !controller) return result;
 
@@ -219,7 +219,7 @@ void Tab::EnsureWebView(
                     EventRegistrationToken msgToken;
                     webview_->add_WebMessageReceived(
                         MakeCallback<ICoreWebView2WebMessageReceivedEventHandler>(
-                            [parentHwnd](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
+                            [this, parentHwnd](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
                                 LPWSTR raw = nullptr;
                                 if (SUCCEEDED(args->TryGetWebMessageAsString(&raw)) && raw) {
                                     std::wstring msg(raw);
@@ -229,10 +229,16 @@ void Tab::EnsureWebView(
                                     else if (msg == L"engine:duckduckgo") Settings::SetSearchEngine(Settings::SearchEngine::DuckDuckGo);
                                     else if (msg == L"theme:dark") {
                                         Settings::SetDarkMode(true);
+                                        Settings::Save();
                                         PostMessageW(parentHwnd, WM_SETTINGCHANGE, 0, 0);
+                                        if (webview_) webview_->NavigateToString(SettingsPage::GetHtml(true).c_str());
+                                        return S_OK;
                                     } else if (msg == L"theme:light") {
                                         Settings::SetDarkMode(false);
+                                        Settings::Save();
                                         PostMessageW(parentHwnd, WM_SETTINGCHANGE, 0, 0);
+                                        if (webview_) webview_->NavigateToString(SettingsPage::GetHtml(false).c_str());
+                                        return S_OK;
                                     } else if (msg == L"adblock:on") Settings::SetAdBlockEnabled(true);
                                     else if (msg == L"adblock:off") Settings::SetAdBlockEnabled(false);
                                     else if (msg.rfind(L"remove-bookmark:", 0) == 0) {

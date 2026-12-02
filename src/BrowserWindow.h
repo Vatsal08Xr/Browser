@@ -86,6 +86,7 @@ private:
     int dragStartY_ = 0;
     bool isDragging_ = false;
 
+    std::wstring currentUrl_;
     std::wstring toastText_;
     std::wstring dlFilename_;
     INT64 dlReceived_ = 0;

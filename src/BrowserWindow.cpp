@@ -233,7 +233,7 @@ void BrowserWindow::OnCreate() {
     InitDirect2D();
 
     uiFont_ = CreateFontW(
-        -14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+        -MulDiv(14, GetDpiForWindow(hwnd_), 96), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
         CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI Variable Text"
     );
@@ -356,6 +356,7 @@ void BrowserWindow::SwitchToTab(size_t index) {
             }
         );
     }
+    currentUrl_ = active->Url();
     UpdateOmniboxText();
     active->FocusWebView();
     InvalidateRect(hwnd_, nullptr, FALSE);
@@ -376,8 +377,8 @@ void BrowserWindow::FocusOmnibox() {
 
 void BrowserWindow::UpdateOmniboxText() {
     if (tabs_.empty() || !omnibox_) return;
-    const std::wstring& url = tabs_[activeTabIndex_]->Url();
-    const wchar_t* target = (url == L"about:blank") ? L"" : url.c_str();
+    currentUrl_ = tabs_[activeTabIndex_]->Url();
+    const wchar_t* target = (currentUrl_ == L"about:blank") ? L"" : currentUrl_.c_str();
     int len = GetWindowTextLengthW(omnibox_);
     std::wstring current(len, L'\0');
     if (len > 0) GetWindowTextW(omnibox_, current.data(), len + 1);
@@ -501,6 +502,11 @@ void BrowserWindow::EnsureRenderTarget() {
         D2D1::HwndRenderTargetProperties(hwnd_, size),
         renderTarget_.GetAddressOf()
     );
+    if (renderTarget_) {
+        UINT dpi = GetDpiForWindow(hwnd_);
+        if (dpi == 0) dpi = 96;
+        renderTarget_->SetDpi(static_cast<float>(dpi), static_cast<float>(dpi));
+    }
 }
 
 void BrowserWindow::DrawBookmarkRibbon(ID2D1SolidColorBrush* brush, float cx, float cy, bool filled, D2D1_COLOR_F color) {

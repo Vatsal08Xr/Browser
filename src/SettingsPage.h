@@ -48,7 +48,7 @@ inline std::wstring GetHtml(bool dark) {
         L"</select></div></div>"
         L"<div class='group'><div class='row'>"
         L"<div><div class='label'>Dark Mode</div><div class='sub'>Use dark theme for sidebar and pages</div></div>"
-        L"<input type='checkbox' "; html += chkDark; html += L" onchange=\"post(this.checked?'theme:dark':'theme:light');location.reload();\">"
+        L"<input type='checkbox' "; html += chkDark; html += L" onchange=\"post(this.checked?'theme:dark':'theme:light');\">"
         L"</div></div>"
         L"<div class='group'><div class='row'>"
         L"<div><div class='label'>Ad &amp; Tracker Blocker</div><div class='sub'>Block known ad networks at the network level</div></div>"
