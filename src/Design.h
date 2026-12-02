@@ -30,12 +30,12 @@ inline const Theme LightTheme = {
 };
 
 inline const Theme DarkTheme = {
-    .windowBg      = RGB(24, 24, 27),
-    .sidebarBg     = RGB(30, 30, 34),
-    .surfaceBg     = RGB(42, 42, 46),
-    .activeTabBg   = RGB(48, 48, 54),
-    .hoverTabBg    = RGB(38, 38, 42),
-    .border        = RGB(52, 52, 58),
+    .windowBg      = RGB(0, 0, 0),
+    .sidebarBg     = RGB(10, 10, 10),
+    .surfaceBg     = RGB(26, 26, 26),
+    .activeTabBg   = RGB(31, 31, 31),
+    .hoverTabBg    = RGB(40, 40, 40),
+    .border        = RGB(38, 38, 38),
     .textPrimary   = RGB(244, 244, 245),
     .textSecondary = RGB(161, 161, 170),
     .accent        = RGB(96, 165, 250),

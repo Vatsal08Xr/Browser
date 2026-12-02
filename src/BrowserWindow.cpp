@@ -22,7 +22,7 @@ constexpr int kOmniboxHeight = 34;
 constexpr int kTabHeight = 34;
 constexpr int kTabGap = 4;
 constexpr int kTabListTop = kOmniboxTop + kOmniboxHeight + 12;
-constexpr float kCornerRadius = 8.0f;
+constexpr float kCornerRadius = 6.0f;
 
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
@@ -446,7 +446,7 @@ void BrowserWindow::InitDirect2D() {
             DWRITE_FONT_WEIGHT_NORMAL,
             DWRITE_FONT_STYLE_NORMAL,
             DWRITE_FONT_STRETCH_NORMAL,
-            13.5f,
+            13.0f,
             L"en-us",
             textFormat_.GetAddressOf()
         );
@@ -574,10 +574,11 @@ void BrowserWindow::OnPaint() {
                 brush.Get(), 1.0f
             );
 
-            // Minimal navigation buttons (Back, Forward, Reload) + New Tab (+)
-            const wchar_t* navIcons[4] = {L"←", L"→", L"↻", L"+"};
+            // Minimal navigation buttons (Back, Forward, Reload, New Tab) using Segoe Fluent Icons
+            const wchar_t* navIcons[4] = {L"\uE72B", L"\uE72A", L"\uE72C", L"\uE710"};
             bool canBack = !tabs_.empty() && tabs_[activeTabIndex_]->CanGoBack();
             bool canFwd  = !tabs_.empty() && tabs_[activeTabIndex_]->CanGoForward();
+            auto* navFmt = fluentIconFormat_ ? fluentIconFormat_.Get() : iconFormat_.Get();
             for (int b = 0; b < 4; ++b) {
                 bool enabled = (b == 0) ? canBack : (b == 1) ? canFwd : true;
                 float x = (b < 3)
@@ -585,27 +586,24 @@ void BrowserWindow::OnPaint() {
                     : static_cast<float>(sidebarWidth_ - kSidebarPadding - kNavBtnSize);
                 float y = static_cast<float>(kNavRowTop);
                 D2D1_RECT_F buttonRect = D2D1::RectF(x, y, x + 32.0f, y + 32.0f);
-                D2D1_ROUNDED_RECT roundedRect = D2D1::RoundedRect(buttonRect, 4.0f, 4.0f);
+                D2D1_ROUNDED_RECT roundedRect = D2D1::RoundedRect(buttonRect, 6.0f, 6.0f);
                 if (enabled && pressedNavBtn_ == b) {
                     brush->SetColor(ToD2DColor(theme.border));
                     renderTarget_->FillRoundedRectangle(roundedRect, brush.Get());
-                    renderTarget_->DrawRoundedRectangle(roundedRect, brush.Get(), 1.0f);
                 } else if (enabled && hoveredNavBtn_ == b) {
                     brush->SetColor(ToD2DColor(theme.hoverTabBg));
                     renderTarget_->FillRoundedRectangle(roundedRect, brush.Get());
-                    brush->SetColor(ToD2DColor(theme.border));
-                    renderTarget_->DrawRoundedRectangle(roundedRect, brush.Get(), 1.0f);
                 }
-                if (iconFormat_) {
+                if (navFmt) {
                     brush->SetColor(ToD2DColor(theme.textPrimary, enabled ? 0.9f : 0.30f));
                     renderTarget_->DrawText(
-                        navIcons[b], 1, iconFormat_.Get(), buttonRect, brush.Get(),
+                        navIcons[b], 1, navFmt, buttonRect, brush.Get(),
                         D2D1_DRAW_TEXT_OPTIONS_CLIP
                     );
                 }
             }
 
-            // Rounded Omnibox container
+            // Rounded Omnibox container (8px radius, no border)
             D2D1_ROUNDED_RECT omniRect = D2D1::RoundedRect(
                 D2D1::RectF(
                     static_cast<float>(kSidebarPadding),
@@ -613,7 +611,7 @@ void BrowserWindow::OnPaint() {
                     static_cast<float>(sidebarWidth_ - kSidebarPadding),
                     static_cast<float>(kOmniboxTop + kOmniboxHeight)
                 ),
-                kCornerRadius, kCornerRadius
+                8.0f, 8.0f
             );
             brush->SetColor(ToD2DColor(theme.surfaceBg));
             renderTarget_->FillRoundedRectangle(omniRect, brush.Get());

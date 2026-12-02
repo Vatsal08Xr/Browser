@@ -75,7 +75,7 @@ private:
     uint64_t nextTabId_ = 1;
 
     bool sidebarVisible_ = true;
-    int sidebarWidth_ = 236;
+    int sidebarWidth_ = 248;
     int hoveredTabIndex_ = -1;
     int hoveredNavBtn_ = -1; // 0=Back, 1=Forward, 2=Reload, 3=NewTab
     int pressedNavBtn_ = -1;
