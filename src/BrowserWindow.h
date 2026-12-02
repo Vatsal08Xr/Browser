@@ -74,8 +74,10 @@ private:
     bool sidebarVisible_ = true;
     int sidebarWidth_ = 236;
     int hoveredTabIndex_ = -1;
-    int hoveredNavBtn_ = -1; // 0=Back, 1=Forward, 2=Reload, 3=NewTab
+    int hoveredNavBtn_ = -1; // 0=Back, 1=Forward, 2=Reload, 3=Settings, 4=NewTab
     int pressedNavBtn_ = -1;
+    bool hoveredBookmarkBtn_ = false;
+    bool bookmarksVisible_ = true;
     int draggingTabIndex_ = -1;
     int dragStartY_ = 0;
     bool isDragging_ = false;

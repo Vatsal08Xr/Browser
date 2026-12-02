@@ -557,17 +557,18 @@ void BrowserWindow::OnPaint() {
                 renderTarget_->DrawText(L"×", 1, iconFormat_.Get(), clearRect, brush.Get());
             }
 
-            // Bookmark star (☆ / ★) on the right of the Omnibox
+            // Bookmark ribbon (🔖) on the right of the Omnibox
             if (iconFormat_ && !tabs_.empty()) {
                 bool starred = Storage::IsBookmarked(tabs_[activeTabIndex_]->Url());
-                brush->SetColor(ToD2DColor(starred ? theme.accent : theme.textSecondary));
+                float alpha = hoveredBookmarkBtn_ ? 1.0f : (starred ? 0.95f : 0.65f);
+                brush->SetColor(ToD2DColor(starred ? theme.accent : theme.textSecondary, alpha));
                 D2D1_RECT_F starRect = D2D1::RectF(
                     static_cast<float>(sidebarWidth_ - kSidebarPadding - 24),
                     static_cast<float>(kOmniboxTop),
                     static_cast<float>(sidebarWidth_ - kSidebarPadding - 2),
                     static_cast<float>(kOmniboxTop + kOmniboxHeight)
                 );
-                renderTarget_->DrawText(starred ? L"★" : L"☆", 1, iconFormat_.Get(), starRect, brush.Get());
+                renderTarget_->DrawText(L"🔖", 2, iconFormat_.Get(), starRect, brush.Get());
             }
 
             // Tabs (draw non-dragged tabs first, then dragged tab on top at 80% opacity)
@@ -653,13 +654,12 @@ void BrowserWindow::OnPaint() {
                 drawTab(static_cast<size_t>(draggingTabIndex_), 0.80f);
             }
 
-            // Bookmarks section below tabs (or Recent History if Omnibox is focused & empty)
-            float sectionTop = static_cast<float>(kTabListTop + static_cast<int>(tabs_.size()) * (kTabHeight + kTabGap) + 12);
-            bool showHistory = (omnibox_ && GetFocus() == omnibox_ && GetWindowTextLengthW(omnibox_) == 0 && !Storage::GetHistory().empty());
-            const auto& list = showHistory ? Storage::GetHistory() : Storage::GetBookmarks();
-            if (!list.empty() && textFormat_) {
+            // Bookmarks section below tabs
+            if (bookmarksVisible_ && !Storage::GetBookmarks().empty() && textFormat_) {
+                float sectionTop = static_cast<float>(kTabListTop + static_cast<int>(tabs_.size()) * (kTabHeight + kTabGap) + 12);
+                const auto& list = Storage::GetBookmarks();
                 brush->SetColor(ToD2DColor(theme.textSecondary, 0.7f));
-                const wchar_t* hdr = showHistory ? L"RECENT HISTORY" : L"BOOKMARKS";
+                const wchar_t* hdr = L"BOOKMARKS";
                 D2D1_RECT_F hdrRect = D2D1::RectF(static_cast<float>(kSidebarPadding + 4), sectionTop, static_cast<float>(sidebarWidth_ - kSidebarPadding), sectionTop + 20.0f);
                 renderTarget_->DrawText(hdr, static_cast<UINT32>(wcslen(hdr)), textFormat_.Get(), hdrRect, brush.Get());
                 sectionTop += 22.0f;
@@ -779,15 +779,16 @@ void BrowserWindow::OnLButtonDown(int x, int y) {
         return;
     }
 
-    // Click on Bookmarks or Recent History items
-    int sectionTop = kTabListTop + static_cast<int>(tabs_.size()) * (kTabHeight + kTabGap) + 34;
-    bool showHistory = (omnibox_ && GetFocus() == omnibox_ && GetWindowTextLengthW(omnibox_) == 0 && !Storage::GetHistory().empty());
-    const auto& list = showHistory ? Storage::GetHistory() : Storage::GetBookmarks();
-    if (sidebarVisible_ && !list.empty() && y >= sectionTop) {
-        size_t itemIdx = static_cast<size_t>((y - sectionTop) / 26);
-        if (itemIdx < std::min<size_t>(list.size(), 6) && !tabs_.empty()) {
-            tabs_[activeTabIndex_]->Navigate(list[itemIdx].url);
-            SetFocus(hwnd_);
+    // Click on Bookmarks items
+    if (bookmarksVisible_ && sidebarVisible_ && !Storage::GetBookmarks().empty()) {
+        int sectionTop = kTabListTop + static_cast<int>(tabs_.size()) * (kTabHeight + kTabGap) + 34;
+        const auto& list = Storage::GetBookmarks();
+        if (y >= sectionTop) {
+            size_t itemIdx = static_cast<size_t>((y - sectionTop) / 26);
+            if (itemIdx < std::min<size_t>(list.size(), 6) && !tabs_.empty()) {
+                tabs_[activeTabIndex_]->Navigate(list[itemIdx].url);
+                SetFocus(hwnd_);
+            }
         }
     }
 }
@@ -883,11 +884,20 @@ void BrowserWindow::OnMouseMove(int x, int y) {
         }
     }
 
+    bool bkmkHover = sidebarVisible_ && y >= kOmniboxTop && y <= kOmniboxTop + kOmniboxHeight &&
+                     x >= sidebarWidth_ - kSidebarPadding - 24 && x <= sidebarWidth_ - kSidebarPadding;
+    if (bkmkHover != hoveredBookmarkBtn_) {
+        hoveredBookmarkBtn_ = bkmkHover;
+        RECT bkmkRect = {sidebarWidth_ - kSidebarPadding - 26, kOmniboxTop, sidebarWidth_ - kSidebarPadding, kOmniboxTop + kOmniboxHeight};
+        InvalidateRect(hwnd_, &bkmkRect, FALSE);
+    }
+
     int idx = TabIndexAt(x, y);
     if (idx != hoveredTabIndex_ || navBtn != hoveredNavBtn_) {
         hoveredTabIndex_ = idx;
         hoveredNavBtn_ = navBtn;
-        InvalidateRect(hwnd_, nullptr, FALSE);
+        RECT topAndTabs = {0, 0, sidebarWidth_, kTabListTop + static_cast<int>(tabs_.size()) * (kTabHeight + kTabGap)};
+        InvalidateRect(hwnd_, &topAndTabs, FALSE);
     }
 }
 
@@ -928,6 +938,22 @@ bool BrowserWindow::HandleShortcut(UINT vk, bool ctrl, bool alt) {
             case 'S':
                 ToggleSidebar();
                 return true;
+            case 'D':
+                if (!tabs_.empty()) {
+                    Storage::ToggleBookmark(tabs_[activeTabIndex_]->Url(), tabs_[activeTabIndex_]->Title());
+                    InvalidateRect(hwnd_, nullptr, FALSE);
+                }
+                return true;
+            case 'H':
+                CreateTab(L"search://history", true);
+                return true;
+            case 'B':
+                if ((GetKeyState(VK_SHIFT) & 0x8000) != 0) {
+                    bookmarksVisible_ = !bookmarksVisible_;
+                    InvalidateRect(hwnd_, nullptr, FALSE);
+                    return true;
+                }
+                break;
             case VK_OEM_PLUS:
             case VK_ADD:
                 if (!tabs_.empty()) tabs_[activeTabIndex_]->ZoomIn();

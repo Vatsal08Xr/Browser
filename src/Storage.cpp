@@ -147,7 +147,7 @@ void LoadHistory() { LoadList(L"history.json", g_history); }
 bool SaveHistory() { return SaveList(L"history.json", g_history); }
 
 void AddHistory(const std::wstring& url, const std::wstring& title) {
-    if (url.empty() || url == L"about:blank" || url == L"search://settings") return;
+    if (url.empty() || url == L"about:blank" || url.rfind(L"search://", 0) == 0) return;
     if (!g_history.empty() && g_history.front().url == url) return;
     g_history.insert(g_history.begin(), {url, title.empty() ? url : title, static_cast<long long>(std::time(nullptr))});
     if (g_history.size() > 50) g_history.resize(50);

@@ -3,6 +3,7 @@
 #include "ComCallback.h"
 #include "Design.h"
 #include "NewTabPage.h"
+#include "HistoryPage.h"
 #include "Settings.h"
 #include "SettingsPage.h"
 #include "Storage.h"
@@ -284,6 +285,8 @@ void Tab::EnsureWebView(
 
                     if (url_ == L"search://settings") {
                         webview_->NavigateToString(SettingsPage::GetHtml(Design::IsSystemDarkMode()).c_str());
+                    } else if (url_ == L"search://history") {
+                        webview_->NavigateToString(HistoryPage::GetHtml(Design::IsSystemDarkMode()).c_str());
                     } else if (!url_.empty() && url_ != L"about:blank") {
                         webview_->Navigate(url_.c_str());
                     } else {
@@ -314,6 +317,8 @@ void Tab::Navigate(const std::wstring& url) {
     if (webview_) {
         if (url == L"search://settings") {
             webview_->NavigateToString(SettingsPage::GetHtml(Design::IsSystemDarkMode()).c_str());
+        } else if (url == L"search://history") {
+            webview_->NavigateToString(HistoryPage::GetHtml(Design::IsSystemDarkMode()).c_str());
         } else if (url.empty() || url == L"about:blank") {
             webview_->NavigateToString(NewTabPage::GetHtml(Design::IsSystemDarkMode()).c_str());
         } else {
