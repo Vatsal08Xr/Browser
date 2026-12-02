@@ -12,8 +12,9 @@ constexpr wchar_t kWindowClass[] = L"SearchBrowserWindow";
 constexpr int kOmniboxId = 1001;
 constexpr int kSidebarPadding = 12;
 constexpr int kNavRowTop = 10;
-constexpr int kNavRowHeight = 26;
-constexpr int kOmniboxTop = kNavRowTop + kNavRowHeight + 8;
+constexpr int kNavBtnSize = 34;
+constexpr int kNavBtnGap = 4;
+constexpr int kOmniboxTop = kNavRowTop + kNavBtnSize + 8;
 constexpr int kOmniboxHeight = 34;
 constexpr int kTabHeight = 34;
 constexpr int kTabGap = 4;
@@ -356,7 +357,7 @@ void BrowserWindow::InitDirect2D() {
             DWRITE_FONT_WEIGHT_MEDIUM,
             DWRITE_FONT_STYLE_NORMAL,
             DWRITE_FONT_STRETCH_NORMAL,
-            13.0f,
+            16.0f,
             L"en-us",
             iconFormat_.GetAddressOf()
         );
@@ -413,20 +414,26 @@ void BrowserWindow::OnPaint() {
 
             // Minimal navigation buttons (Back, Forward, Reload) + New Tab (+)
             const wchar_t* navIcons[4] = {L"←", L"→", L"↻", L"+"};
+            bool canBack = !tabs_.empty() && tabs_[activeTabIndex_]->CanGoBack();
+            bool canFwd  = !tabs_.empty() && tabs_[activeTabIndex_]->CanGoForward();
             for (int b = 0; b < 4; ++b) {
+                bool enabled = (b == 0) ? canBack : (b == 1) ? canFwd : true;
                 float left = (b < 3)
-                    ? static_cast<float>(kSidebarPadding + b * 30)
-                    : static_cast<float>(sidebarWidth_ - kSidebarPadding - 26);
+                    ? static_cast<float>(kSidebarPadding + b * (kNavBtnSize + kNavBtnGap))
+                    : static_cast<float>(sidebarWidth_ - kSidebarPadding - kNavBtnSize);
                 D2D1_ROUNDED_RECT btnRect = D2D1::RoundedRect(
-                    D2D1::RectF(left, static_cast<float>(kNavRowTop), left + 26.0f, static_cast<float>(kNavRowTop + kNavRowHeight)),
+                    D2D1::RectF(left, static_cast<float>(kNavRowTop), left + kNavBtnSize, static_cast<float>(kNavRowTop + kNavBtnSize)),
                     6.0f, 6.0f
                 );
-                if (hoveredNavBtn_ == b) {
+                if (enabled && pressedNavBtn_ == b) {
+                    brush->SetColor(ToD2DColor(theme.border));
+                    renderTarget_->FillRoundedRectangle(btnRect, brush.Get());
+                } else if (enabled && hoveredNavBtn_ == b) {
                     brush->SetColor(ToD2DColor(theme.hoverTabBg));
                     renderTarget_->FillRoundedRectangle(btnRect, brush.Get());
                 }
                 if (iconFormat_) {
-                    brush->SetColor(ToD2DColor(theme.textSecondary));
+                    brush->SetColor(ToD2DColor(theme.textPrimary, enabled ? 0.9f : 0.30f));
                     renderTarget_->DrawText(navIcons[b], 1, iconFormat_.Get(), btnRect.rect, brush.Get());
                 }
             }
@@ -545,12 +552,14 @@ bool BrowserWindow::IsCloseButtonAt(int x, int, size_t) const {
 }
 
 void BrowserWindow::OnLButtonDown(int x, int y) {
-    if (sidebarVisible_ && y >= kNavRowTop && y <= kNavRowTop + kNavRowHeight) {
+    if (sidebarVisible_ && y >= kNavRowTop && y <= kNavRowTop + kNavBtnSize) {
         for (int b = 0; b < 4; ++b) {
-            int left = (b < 3) ? (kSidebarPadding + b * 30) : (sidebarWidth_ - kSidebarPadding - 26);
-            if (x >= left && x <= left + 26) {
-                if (b == 0 && !tabs_.empty()) tabs_[activeTabIndex_]->GoBack();
-                else if (b == 1 && !tabs_.empty()) tabs_[activeTabIndex_]->GoForward();
+            int left = (b < 3) ? (kSidebarPadding + b * (kNavBtnSize + kNavBtnGap)) : (sidebarWidth_ - kSidebarPadding - kNavBtnSize);
+            if (x >= left && x <= left + kNavBtnSize) {
+                pressedNavBtn_ = b;
+                InvalidateRect(hwnd_, nullptr, FALSE);
+                if (b == 0 && !tabs_.empty() && tabs_[activeTabIndex_]->CanGoBack()) tabs_[activeTabIndex_]->GoBack();
+                else if (b == 1 && !tabs_.empty() && tabs_[activeTabIndex_]->CanGoForward()) tabs_[activeTabIndex_]->GoForward();
                 else if (b == 2 && !tabs_.empty()) tabs_[activeTabIndex_]->Reload();
                 else if (b == 3) {
                     CreateTab(L"about:blank", true);
@@ -576,6 +585,10 @@ void BrowserWindow::OnLButtonDown(int x, int y) {
 }
 
 void BrowserWindow::OnLButtonUp(int, int) {
+    if (pressedNavBtn_ >= 0) {
+        pressedNavBtn_ = -1;
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
     if (draggingTabIndex_ >= 0) {
         ReleaseCapture();
         draggingTabIndex_ = -1;
@@ -614,10 +627,10 @@ void BrowserWindow::OnMouseMove(int x, int y) {
     }
 
     int navBtn = -1;
-    if (sidebarVisible_ && y >= kNavRowTop && y <= kNavRowTop + kNavRowHeight) {
+    if (sidebarVisible_ && y >= kNavRowTop && y <= kNavRowTop + kNavBtnSize) {
         for (int b = 0; b < 4; ++b) {
-            int left = (b < 3) ? (kSidebarPadding + b * 30) : (sidebarWidth_ - kSidebarPadding - 26);
-            if (x >= left && x <= left + 26) {
+            int left = (b < 3) ? (kSidebarPadding + b * (kNavBtnSize + kNavBtnGap)) : (sidebarWidth_ - kSidebarPadding - kNavBtnSize);
+            if (x >= left && x <= left + kNavBtnSize) {
                 navBtn = b;
                 break;
             }
