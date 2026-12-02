@@ -26,6 +26,7 @@ add_executable(Search WIN32
     src/Session.cpp
     src/Settings.cpp
     src/Storage.cpp
+    resources/app.rc
     resources/app.manifest
 )
 
