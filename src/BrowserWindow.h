@@ -31,6 +31,7 @@ private:
     void OnLButtonDown(int x, int y);
     void OnLButtonUp(int x, int y);
     void OnMButtonDown(int x, int y);
+    void OnRButtonUp(int x, int y);
     void OnMouseMove(int x, int y);
     void OnCommand(WORD id);
     LRESULT OnNcHitTest(int screenX, int screenY);

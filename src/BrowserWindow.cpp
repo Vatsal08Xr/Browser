@@ -80,17 +80,50 @@ LRESULT CALLBACK BrowserWindow::OmniboxProc(
     UINT_PTR, DWORD_PTR dwRefData
 ) {
     auto* self = reinterpret_cast<BrowserWindow*>(dwRefData);
-    if (msg == WM_KEYDOWN && wParam == VK_RETURN) {
-        int len = GetWindowTextLengthW(hwnd);
-        std::wstring text(len, L'\0');
-        GetWindowTextW(hwnd, text.data(), len + 1);
-        std::wstring url = Omnibox::ResolveInput(text);
-
-        if (self && !self->tabs_.empty()) {
-            self->tabs_[self->activeTabIndex_]->Navigate(url);
-            SetFocus(self->hwnd_);
+    if (msg == WM_CHAR) {
+        if (wParam == 0x7F || (wParam < 32 && wParam != VK_BACK && wParam != VK_RETURN)) {
+            return 0;
         }
-        return 0;
+    }
+    if (msg == WM_KEYDOWN) {
+        bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+        if (wParam == VK_RETURN) {
+            int len = GetWindowTextLengthW(hwnd);
+            std::wstring text(len, L'\0');
+            GetWindowTextW(hwnd, text.data(), len + 1);
+            std::wstring url = Omnibox::ResolveInput(text);
+
+            if (self && !self->tabs_.empty()) {
+                self->tabs_[self->activeTabIndex_]->Navigate(url);
+                SetFocus(self->hwnd_);
+            }
+            return 0;
+        }
+        if (ctrl && (wParam == VK_BACK || wParam == VK_DELETE)) {
+            DWORD start = 0, end = 0;
+            SendMessageW(hwnd, EM_GETSEL, reinterpret_cast<WPARAM>(&start), reinterpret_cast<LPARAM>(&end));
+            if (start != end) {
+                SendMessageW(hwnd, EM_REPLACESEL, TRUE, reinterpret_cast<LPARAM>(L""));
+                return 0;
+            }
+            int len = GetWindowTextLengthW(hwnd);
+            std::wstring text(len, L'\0');
+            GetWindowTextW(hwnd, text.data(), len + 1);
+            if (wParam == VK_BACK && start > 0) {
+                size_t pos = start;
+                while (pos > 0 && iswspace(text[pos - 1])) --pos;
+                while (pos > 0 && !iswspace(text[pos - 1])) --pos;
+                SendMessageW(hwnd, EM_SETSEL, pos, start);
+                SendMessageW(hwnd, EM_REPLACESEL, TRUE, reinterpret_cast<LPARAM>(L""));
+            } else if (wParam == VK_DELETE && start < static_cast<DWORD>(len)) {
+                size_t pos = start;
+                while (pos < static_cast<size_t>(len) && !iswspace(text[pos])) ++pos;
+                while (pos < static_cast<size_t>(len) && iswspace(text[pos])) ++pos;
+                SendMessageW(hwnd, EM_SETSEL, start, pos);
+                SendMessageW(hwnd, EM_REPLACESEL, TRUE, reinterpret_cast<LPARAM>(L""));
+            }
+            return 0;
+        }
     }
     return DefSubclassProc(hwnd, msg, wParam, lParam);
 }
@@ -114,6 +147,14 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
         case WM_MBUTTONDOWN:
             OnMButtonDown(LOWORD(lParam), HIWORD(lParam));
+            return 0;
+        case WM_RBUTTONUP:
+            OnRButtonUp(LOWORD(lParam), HIWORD(lParam));
+            return 0;
+        case WM_COMMAND:
+            if (HIWORD(wParam) == EN_CHANGE && LOWORD(wParam) == kOmniboxId) {
+                InvalidateRect(hwnd_, nullptr, FALSE);
+            }
             return 0;
         case WM_MOUSEMOVE:
             OnMouseMove(LOWORD(lParam), HIWORD(lParam));
@@ -160,7 +201,7 @@ void BrowserWindow::OnCreate() {
         0, L"EDIT", L"",
         WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
         kSidebarPadding + 10, kOmniboxTop + 8,
-        sidebarWidth_ - 2 * kSidebarPadding - 20, kOmniboxHeight - 16,
+        sidebarWidth_ - 2 * kSidebarPadding - 38, kOmniboxHeight - 16,
         hwnd_, reinterpret_cast<HMENU>(kOmniboxId), nullptr, nullptr
     );
     SendMessageW(omnibox_, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), TRUE);
@@ -311,7 +352,7 @@ void BrowserWindow::OnSize() {
         MoveWindow(
             omnibox_,
             kSidebarPadding + 10, kOmniboxTop + 8,
-            sidebarWidth_ - 2 * kSidebarPadding - 20, kOmniboxHeight - 16,
+            sidebarWidth_ - 2 * kSidebarPadding - 38, kOmniboxHeight - 16,
             TRUE
         );
     }
@@ -458,8 +499,19 @@ void BrowserWindow::OnPaint() {
             brush->SetColor(ToD2DColor(theme.surfaceBg));
             renderTarget_->FillRoundedRectangle(omniRect, brush.Get());
 
-            // Tabs
-            for (size_t i = 0; i < tabs_.size(); ++i) {
+            if (omnibox_ && GetWindowTextLengthW(omnibox_) > 0 && iconFormat_) {
+                brush->SetColor(ToD2DColor(theme.textSecondary));
+                D2D1_RECT_F clearRect = D2D1::RectF(
+                    static_cast<float>(sidebarWidth_ - kSidebarPadding - 28),
+                    static_cast<float>(kOmniboxTop),
+                    static_cast<float>(sidebarWidth_ - kSidebarPadding - 4),
+                    static_cast<float>(kOmniboxTop + kOmniboxHeight)
+                );
+                renderTarget_->DrawText(L"×", 1, iconFormat_.Get(), clearRect, brush.Get());
+            }
+
+            // Tabs (draw non-dragged tabs first, then dragged tab on top at 80% opacity)
+            auto drawTab = [&](size_t i, float opacity) {
                 float top = static_cast<float>(kTabListTop + static_cast<int>(i) * (kTabHeight + kTabGap));
                 D2D1_ROUNDED_RECT tabRect = D2D1::RoundedRect(
                     D2D1::RectF(
@@ -472,10 +524,10 @@ void BrowserWindow::OnPaint() {
                 );
 
                 if (i == activeTabIndex_) {
-                    brush->SetColor(ToD2DColor(theme.activeTabBg));
+                    brush->SetColor(ToD2DColor(theme.activeTabBg, opacity));
                     renderTarget_->FillRoundedRectangle(tabRect, brush.Get());
                 } else if (static_cast<int>(i) == hoveredTabIndex_) {
-                    brush->SetColor(ToD2DColor(theme.hoverTabBg));
+                    brush->SetColor(ToD2DColor(theme.hoverTabBg, opacity));
                     renderTarget_->FillRoundedRectangle(tabRect, brush.Get());
                 }
 
@@ -498,13 +550,13 @@ void BrowserWindow::OnPaint() {
                             tabRect.rect.left + 26.0f,
                             favTop + 16.0f
                         );
-                        renderTarget_->DrawBitmap(bmp.Get(), favRect);
+                        renderTarget_->DrawBitmap(bmp.Get(), favRect, opacity);
                         textLeft = tabRect.rect.left + 32.0f;
                     }
                 }
 
                 if (textFormat_) {
-                    brush->SetColor(ToD2DColor(i == activeTabIndex_ ? theme.textPrimary : theme.textSecondary));
+                    brush->SetColor(ToD2DColor(i == activeTabIndex_ ? theme.textPrimary : theme.textSecondary, opacity));
                     std::wstring title = tabs_[i]->Title().empty() ? tabs_[i]->Url() : tabs_[i]->Title();
                     D2D1_RECT_F textRect = D2D1::RectF(
                         textLeft,
@@ -522,7 +574,7 @@ void BrowserWindow::OnPaint() {
                 }
 
                 if ((static_cast<int>(i) == hoveredTabIndex_ || i == activeTabIndex_) && iconFormat_) {
-                    brush->SetColor(ToD2DColor(theme.textSecondary));
+                    brush->SetColor(ToD2DColor(theme.textSecondary, opacity));
                     D2D1_RECT_F closeRect = D2D1::RectF(
                         tabRect.rect.right - 26.0f,
                         tabRect.rect.top,
@@ -531,6 +583,14 @@ void BrowserWindow::OnPaint() {
                     );
                     renderTarget_->DrawText(L"×", 1, iconFormat_.Get(), closeRect, brush.Get());
                 }
+            };
+
+            for (size_t i = 0; i < tabs_.size(); ++i) {
+                if (isDragging_ && static_cast<int>(i) == draggingTabIndex_) continue;
+                drawTab(i, 1.0f);
+            }
+            if (isDragging_ && draggingTabIndex_ >= 0 && static_cast<size_t>(draggingTabIndex_) < tabs_.size()) {
+                drawTab(static_cast<size_t>(draggingTabIndex_), 0.80f);
             }
         }
 
@@ -580,6 +640,16 @@ void BrowserWindow::OnLButtonDown(int x, int y) {
         }
     }
 
+    if (sidebarVisible_ && y >= kOmniboxTop && y <= kOmniboxTop + kOmniboxHeight &&
+        x >= sidebarWidth_ - kSidebarPadding - 28 && x <= sidebarWidth_ - kSidebarPadding) {
+        if (omnibox_ && GetWindowTextLengthW(omnibox_) > 0) {
+            SetWindowTextW(omnibox_, L"");
+            SetFocus(omnibox_);
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return;
+        }
+    }
+
     int idx = TabIndexAt(x, y);
     if (idx >= 0) {
         if (IsCloseButtonAt(x, y, static_cast<size_t>(idx))) {
@@ -607,6 +677,16 @@ void BrowserWindow::OnLButtonUp(int, int) {
 }
 
 void BrowserWindow::OnMButtonDown(int x, int y) {
+    if (sidebarVisible_ && y >= kOmniboxTop && y <= kOmniboxTop + kOmniboxHeight &&
+        x >= sidebarWidth_ - kSidebarPadding - 28 && x <= sidebarWidth_ - kSidebarPadding) {
+        if (omnibox_ && GetWindowTextLengthW(omnibox_) > 0) {
+            SetWindowTextW(omnibox_, L"");
+            SetFocus(omnibox_);
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return;
+        }
+    }
+
     int idx = TabIndexAt(x, y);
     if (idx >= 0) {
         CloseTab(static_cast<size_t>(idx));
@@ -646,6 +726,16 @@ void BrowserWindow::OnMouseMove(int x, int y) {
                 navBtn = b;
                 break;
             }
+        }
+    }
+
+    if (sidebarVisible_ && y >= kOmniboxTop && y <= kOmniboxTop + kOmniboxHeight &&
+        x >= sidebarWidth_ - kSidebarPadding - 28 && x <= sidebarWidth_ - kSidebarPadding) {
+        if (omnibox_ && GetWindowTextLengthW(omnibox_) > 0) {
+            SetWindowTextW(omnibox_, L"");
+            SetFocus(omnibox_);
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return;
         }
     }
 
@@ -694,6 +784,18 @@ bool BrowserWindow::HandleShortcut(UINT vk, bool ctrl, bool alt) {
             case 'S':
                 ToggleSidebar();
                 return true;
+            case VK_OEM_PLUS:
+            case VK_ADD:
+                if (!tabs_.empty()) tabs_[activeTabIndex_]->ZoomIn();
+                return true;
+            case VK_OEM_MINUS:
+            case VK_SUBTRACT:
+                if (!tabs_.empty()) tabs_[activeTabIndex_]->ZoomOut();
+                return true;
+            case '0':
+            case VK_NUMPAD0:
+                if (!tabs_.empty()) tabs_[activeTabIndex_]->ResetZoom();
+                return true;
             default:
                 if (vk >= '1' && vk <= '9') {
                     size_t idx = static_cast<size_t>(vk - '1');
@@ -716,4 +818,28 @@ bool BrowserWindow::HandleShortcut(UINT vk, bool ctrl, bool alt) {
     }
 
     return false;
+}
+
+void BrowserWindow::OnRButtonUp(int x, int y) {
+    int idx = TabIndexAt(x, y);
+    if (idx < 0) return;
+
+    HMENU menu = CreatePopupMenu();
+    AppendMenuW(menu, MF_STRING, 1, L"Reload");
+    AppendMenuW(menu, MF_STRING, 2, L"Duplicate");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, 3, L"Close Tab");
+
+    POINT pt = {x, y};
+    ClientToScreen(hwnd_, &pt);
+    int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd_, nullptr);
+    DestroyMenu(menu);
+
+    if (cmd == 1) {
+        tabs_[idx]->Reload();
+    } else if (cmd == 2) {
+        CreateTab(tabs_[idx]->Url(), true);
+    } else if (cmd == 3) {
+        CloseTab(static_cast<size_t>(idx));
+    }
 }

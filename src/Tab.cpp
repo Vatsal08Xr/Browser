@@ -285,3 +285,21 @@ bool Tab::CanGoForward() const {
     if (webview_) webview_->get_CanGoForward(&can);
     return can == TRUE;
 }
+
+void Tab::ZoomIn() {
+    if (!controller_) return;
+    double z = 1.0;
+    controller_->get_ZoomFactor(&z);
+    controller_->put_ZoomFactor(std::min(5.0, z + 0.1));
+}
+
+void Tab::ZoomOut() {
+    if (!controller_) return;
+    double z = 1.0;
+    controller_->get_ZoomFactor(&z);
+    controller_->put_ZoomFactor(std::max(0.25, z - 0.1));
+}
+
+void Tab::ResetZoom() {
+    if (controller_) controller_->put_ZoomFactor(1.0);
+}

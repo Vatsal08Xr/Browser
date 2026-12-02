@@ -39,6 +39,9 @@ public:
     void GoForward();
     bool CanGoBack() const;
     bool CanGoForward() const;
+    void ZoomIn();
+    void ZoomOut();
+    void ResetZoom();
 
     bool HasFavicon() const { return !faviconPixels_.empty(); }
     UINT FaviconWidth() const { return faviconW_; }
