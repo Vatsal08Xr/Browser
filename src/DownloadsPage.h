@@ -31,7 +31,7 @@ inline std::wstring GetHtml() {
         L".status{font-size:12px;color:#4CAF50;margin-top:2px;}"
         L".empty{color:#888888;padding:20px 0;}"
         L"</style></head><body>"
-        L"<div class='side'><div class='side-title'>Search</div><div class='pill'>Downloads</div></div>"
+        L"<div class='side'><div class='side-title'>Winter</div><div class='pill'>Downloads</div></div>"
         L"<div class='main'><div class='wrap'><h1>Downloads</h1><div class='card'>";
 
     if (downloads.empty()) {

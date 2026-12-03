@@ -26,7 +26,7 @@ inline std::wstring GetHtml(bool dark) {
     const wchar_t* stCont = (sm == Settings::StartupMode::ContinueSession) ? L"checked" : L"";
     const wchar_t* stUrl  = (sm == Settings::StartupMode::SpecificUrl) ? L"checked" : L"";
 
-    std::wstring html = L"<!DOCTYPE html><html><head><meta charset='utf-8'><title>Settings</title><style>"
+    std::wstring html = L"<!DOCTYPE html><html><head><meta charset='utf-8'><title>Winter Settings</title><style>"
         L"*{box-sizing:border-box;margin:0;padding:0}"
         L"body{background:"; html += bgMain; html += L";color:"; html += fg;
         html += L";font-family:'Segoe UI Variable','Inter',sans-serif;font-weight:400;font-size:14px;height:100vh;display:flex;overflow:hidden;}"
@@ -79,7 +79,6 @@ inline std::wstring GetHtml(bool dark) {
         L"<div class='pill' onclick=\"show('search',this)\">Search</div>"
         L"<div class='pill' onclick=\"show('privacy',this)\">Privacy</div>"
         L"<div class='pill' onclick=\"show('shortcuts',this)\">Keyboard Shortcuts</div>"
-        L"<div class='pill' onclick=\"show('advanced',this)\">Advanced</div>"
         L"</div><div class='main'><div class='wrap'>"
 
         L"<div id='general' class='pane active'><h1>General</h1>"
@@ -93,7 +92,7 @@ inline std::wstring GetHtml(bool dark) {
         L"onkeydown=\"if(event.key==='Enter'){event.preventDefault();post('startupUrl:'+this.value);this.blur();}\">"
         L"</div></div>"
         L"<div class='sec'>Default Browser</div><div class='card'><div class='row'>"
-        L"<div><div class='lbl'>Default Web Browser</div><div class='sub'>Open Windows Default Apps to set Search</div></div>"
+        L"<div><div class='lbl'>Default Web Browser</div><div class='sub'>Open Windows Default Apps to set Winter</div></div>"
         L"<button onclick=\"post('open-default-apps')\">Set as Default</button>"
         L"</div></div></div>"
 
@@ -147,10 +146,6 @@ inline std::wstring GetHtml(bool dark) {
 
     html +=
         L"</div></div>"
-        L"<div id='advanced' class='pane'><h1>Advanced</h1>"
-        L"<div class='card'><div class='row'>"
-        L"<div><div class='lbl'>Search for Windows</div><div class='sub'>Native Win32 + Direct2D + WebView2</div></div>"
-        L"<span style='color:"; html += muted; html += L";font-size:13px;'>v0.1.0</span>"
         L"</div></div></div>"
 
         L"</div></div><div id='st' class='toast'>Saved</div>"

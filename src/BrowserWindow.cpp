@@ -55,7 +55,7 @@ bool BrowserWindow::Create(HINSTANCE hInstance, int nCmdShow) {
     hwnd_ = CreateWindowExW(
         0,
         kWindowClass,
-        L"Search",
+        L"Winter",
         WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
         wx, wy, ww, wh,
         nullptr, nullptr, hInstance, this

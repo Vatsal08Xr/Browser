@@ -276,6 +276,19 @@ void Tab::EnsureWebView(
                         L"if(window.chrome&&window.chrome.webview){"
                         L"window.chrome.webview.postMessage('save-cred:'+location.host+'\\t'+(u?u.value:'')+'\\t'+p.value);"
                         L"}},true);"
+                        L"var gCool=0,dx=0,dxT=0,ty=0;"
+                        L"window.addEventListener('wheel',function(e){"
+                        L"var now=Date.now();if(now<gCool)return;"
+                        L"if(Math.abs(e.deltaX)>Math.abs(e.deltaY)){"
+                        L"if(now-dxT>180)dx=0;dx+=e.deltaX;dxT=now;"
+                        L"if(dx<-100){dx=0;gCool=now+600;if(window.chrome&&window.chrome.webview)window.chrome.webview.postMessage('nav:back');}"
+                        L"else if(dx>100){dx=0;gCool=now+600;if(window.chrome&&window.chrome.webview)window.chrome.webview.postMessage('nav:forward');}"
+                        L"}else if(window.scrollY===0&&e.deltaY<-120){"
+                        L"gCool=now+1000;if(window.chrome&&window.chrome.webview)window.chrome.webview.postMessage('nav:reload');"
+                        L"}},{passive:true});"
+                        L"window.addEventListener('touchstart',function(e){if(e.touches.length===1)ty=e.touches[0].clientY;},{passive:true});"
+                        L"window.addEventListener('touchend',function(e){var now=Date.now();if(now<gCool||window.scrollY!==0||!e.changedTouches.length)return;"
+                        L"if(e.changedTouches[0].clientY-ty>120){gCool=now+1000;if(window.chrome&&window.chrome.webview)window.chrome.webview.postMessage('nav:reload');}},{passive:true});"
                         L"})();",
                         nullptr
                     );
@@ -322,6 +335,15 @@ void Tab::EnsureWebView(
                                         return S_OK;
                                     } else if (msg == L"clear-history") {
                                         Storage::ClearHistory();
+                                        return S_OK;
+                                    } else if (msg == L"nav:back") {
+                                        GoBack();
+                                        return S_OK;
+                                    } else if (msg == L"nav:forward") {
+                                        GoForward();
+                                        return S_OK;
+                                    } else if (msg == L"nav:reload") {
+                                        Reload();
                                         return S_OK;
                                     }
                                     else if (msg.rfind(L"remove-bookmark:", 0) == 0) {
