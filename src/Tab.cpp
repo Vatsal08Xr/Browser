@@ -290,13 +290,11 @@ void Tab::EnsureWebView(
                                         Settings::SetDarkMode(true);
                                         Settings::Save();
                                         PostMessageW(parentHwnd, WM_SETTINGCHANGE, 0, 0);
-                                        if (webview_) webview_->NavigateToString(SettingsPage::GetHtml(true).c_str());
                                         return S_OK;
                                     } else if (msg == L"theme:light") {
                                         Settings::SetDarkMode(false);
                                         Settings::Save();
                                         PostMessageW(parentHwnd, WM_SETTINGCHANGE, 0, 0);
-                                        if (webview_) webview_->NavigateToString(SettingsPage::GetHtml(false).c_str());
                                         return S_OK;
                                     } else if (msg == L"adblock:on") Settings::SetAdBlockEnabled(true);
                                     else if (msg == L"adblock:off") Settings::SetAdBlockEnabled(false);

@@ -609,6 +609,8 @@ void BrowserWindow::ApplyTheme() {
         DeleteObject(omniboxBrush_);
         omniboxBrush_ = nullptr;
     }
+    if (omnibox_) InvalidateRect(omnibox_, nullptr, TRUE);
+    if (hwnd_) InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
 int BrowserWindow::DipToPx(int dip) const {
