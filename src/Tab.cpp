@@ -55,6 +55,7 @@ void Tab::EnsureWebView(
                 controller_->put_IsVisible(isVisible_ ? TRUE : FALSE);
                 UINT dpi = GetDpiForWindow(parentHwnd);
                 if (dpi > 0) SetRasterizationScale(static_cast<double>(dpi) / 96.0);
+                UpdateBackgroundColor(Settings::IsDarkMode());
                 if (onStateChanged) onStateChanged(this);
                 PostMessageW(parentHwnd, WM_SIZE, 0, 0);
 
@@ -289,12 +290,12 @@ void Tab::EnsureWebView(
                                     else if (msg == L"theme:dark") {
                                         Settings::SetDarkMode(true);
                                         Settings::Save();
-                                        PostMessageW(parentHwnd, WM_SETTINGCHANGE, 0, 0);
+                                        SendMessageW(parentHwnd, WM_APP + 10, 0, 0);
                                         return S_OK;
                                     } else if (msg == L"theme:light") {
                                         Settings::SetDarkMode(false);
                                         Settings::Save();
-                                        PostMessageW(parentHwnd, WM_SETTINGCHANGE, 0, 0);
+                                        SendMessageW(parentHwnd, WM_APP + 10, 0, 0);
                                         return S_OK;
                                     } else if (msg == L"adblock:on") Settings::SetAdBlockEnabled(true);
                                     else if (msg == L"adblock:off") Settings::SetAdBlockEnabled(false);
@@ -743,6 +744,15 @@ void Tab::SetRasterizationScale(double scale) {
     if (SUCCEEDED(controller_->QueryInterface(IID_ICoreWebView2Controller3, reinterpret_cast<void**>(ctrl3.GetAddressOf()))) && ctrl3) {
         ctrl3->put_ShouldDetectMonitorScaleChanges(TRUE);
         ctrl3->put_RasterizationScale(scale);
+    }
+}
+
+void Tab::UpdateBackgroundColor(bool dark) {
+    if (!controller_) return;
+    ComPtr<ICoreWebView2Controller2> ctrl2;
+    if (SUCCEEDED(controller_->QueryInterface(IID_ICoreWebView2Controller2, reinterpret_cast<void**>(ctrl2.GetAddressOf()))) && ctrl2) {
+        COREWEBVIEW2_COLOR bg = dark ? COREWEBVIEW2_COLOR{255, 10, 10, 10} : COREWEBVIEW2_COLOR{255, 255, 255, 255};
+        ctrl2->put_DefaultBackgroundColor(bg);
     }
 }
 

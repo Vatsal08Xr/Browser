@@ -58,6 +58,7 @@ public:
     void FindWithCount(const std::wstring& query, bool forward, std::function<void(int current, int total)> callback);
     void StopFind();
     void SetRasterizationScale(double scale);
+    void UpdateBackgroundColor(bool dark);
 
     bool HasFavicon() const { return !faviconPixels_.empty(); }
     UINT FaviconWidth() const { return faviconW_; }

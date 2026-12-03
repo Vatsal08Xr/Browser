@@ -293,6 +293,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             break;
         }
         case WM_SETTINGCHANGE:
+        case WM_APP + 10:
             UpdateTheme();
             return 0;
         case WM_DPICHANGED: {
@@ -615,11 +616,16 @@ void BrowserWindow::ApplyTheme() {
 void BrowserWindow::UpdateTheme() {
     ApplyTheme();
     DiscardDeviceResources();
+    bool dark = Settings::IsDarkMode();
+    for (auto& t : tabs_) {
+        if (t && t->IsLoaded()) t->UpdateBackgroundColor(dark);
+    }
     if (omnibox_) {
         InvalidateRect(omnibox_, nullptr, TRUE);
         UpdateWindow(omnibox_);
     }
     if (hwnd_) {
+        InvalidateRect(hwnd_, nullptr, TRUE);
         RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
     }
 }
