@@ -29,6 +29,8 @@ LRESULT CALLBACK GestureHookProc(int code, WPARAM wParam, LPARAM lParam) {
         MSG* m = reinterpret_cast<MSG*>(lParam);
         if (m->message == WM_MOUSEHWHEEL) {
             SendMessageW(g_hookTarget->Hwnd(), WM_MOUSEHWHEEL, m->wParam, m->lParam);
+        } else if (m->message == WM_MOUSEWHEEL) {
+            SendMessageW(g_hookTarget->Hwnd(), WM_MOUSEWHEEL, m->wParam, m->lParam);
         }
     }
     return CallNextHookEx(g_gestureHook, code, wParam, lParam);
@@ -309,6 +311,27 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_APP + 10:
             UpdateTheme();
             return 0;
+        case WM_MOUSEWHEEL: {
+            int delta = GET_WHEEL_DELTA_WPARAM(wParam);
+            ULONGLONG now = GetTickCount64();
+            if (delta > 0 && !tabs_.empty() && now - lastGestureTick_ > 1000) {
+                if (now - lastPullTick_ > 300) pullDownDelta_ = 0;
+                pullDownDelta_ += delta;
+                lastPullTick_ = now;
+                if (pullDownDelta_ >= 360) {
+                    pullDownDelta_ = 0;
+                    lastGestureTick_ = now;
+                    Tab* active = tabs_[activeTabIndex_].get();
+                    if (active && active->IsLoaded()) {
+                        active->Reload();
+                    }
+                    return 0;
+                }
+            } else if (delta < 0) {
+                pullDownDelta_ = 0;
+            }
+            break;
+        }
         case WM_MOUSEHWHEEL: {
             int delta = GET_WHEEL_DELTA_WPARAM(wParam);
             ULONGLONG now = GetTickCount64();

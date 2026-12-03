@@ -117,6 +117,8 @@ private:
     int panStartY_ = 0;
     bool panTriggered_ = false;
     ULONGLONG lastGestureTick_ = 0;
+    int pullDownDelta_ = 0;
+    ULONGLONG lastPullTick_ = 0;
 
     std::wstring currentUrl_;
     std::wstring toastText_;
