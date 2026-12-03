@@ -20,6 +20,19 @@ constexpr int kCmdBoxId = 1003;
 constexpr UINT_PTR kToastTimerId = 1;
 constexpr UINT_PTR kHoverTimerId = 2;
 constexpr UINT_PTR kHibernateTimerId = 3;
+
+HHOOK g_gestureHook = nullptr;
+BrowserWindow* g_hookTarget = nullptr;
+
+LRESULT CALLBACK GestureHookProc(int code, WPARAM wParam, LPARAM lParam) {
+    if (code >= 0 && wParam == PM_REMOVE && g_hookTarget) {
+        MSG* m = reinterpret_cast<MSG*>(lParam);
+        if (m->message == WM_MOUSEHWHEEL) {
+            SendMessageW(g_hookTarget->Hwnd(), WM_MOUSEHWHEEL, m->wParam, m->lParam);
+        }
+    }
+    return CallNextHookEx(g_gestureHook, code, wParam, lParam);
+}
 constexpr int kSidebarPadding = 12;
 constexpr int kNavRowTop = 10;
 constexpr int kNavBtnSize = 32;
@@ -312,33 +325,6 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             break;
         }
-        case WM_GESTURE: {
-            GESTUREINFO gi = {};
-            gi.cbSize = sizeof(gi);
-            if (GetGestureInfo(reinterpret_cast<HGESTUREINFO>(lParam), &gi)) {
-                if (gi.dwID == GID_PAN) {
-                    if (gi.dwFlags & GF_BEGIN) {
-                        panStartX_ = gi.ptsLocation.x;
-                        panStartY_ = gi.ptsLocation.y;
-                        panTriggered_ = false;
-                    } else if (!panTriggered_ && !tabs_.empty()) {
-                        int dx = gi.ptsLocation.x - panStartX_;
-                        int dy = gi.ptsLocation.y - panStartY_;
-                        if (std::abs(dx) > std::abs(dy) && std::abs(dx) > DipToPx(60)) {
-                            panTriggered_ = true;
-                            if (dx > 0) tabs_[activeTabIndex_]->GoBack();
-                            else tabs_[activeTabIndex_]->GoForward();
-                        } else if (dy > DipToPx(90) && std::abs(dy) > std::abs(dx)) {
-                            panTriggered_ = true;
-                            tabs_[activeTabIndex_]->Reload();
-                        }
-                    }
-                }
-                CloseGestureInfoHandle(reinterpret_cast<HGESTUREINFO>(lParam));
-                return 0;
-            }
-            break;
-        }
         case WM_DPICHANGED: {
             UINT newDpi = HIWORD(wParam);
             if (newDpi == 0) newDpi = 96;
@@ -429,9 +415,10 @@ void BrowserWindow::OnCreate() {
     SendMessageW(cmdBox_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Type a command..."));
 
     InitWebViewEnvironment();
-    RegisterTouchWindow(hwnd_, 0);
-    GESTURECONFIG gc = { GID_PAN, GC_PAN_WITH_SINGLE_FINGER_HORIZONTALLY | GC_PAN_WITH_SINGLE_FINGER_VERTICALLY | GC_PAN_WITH_INERTIA, 0 };
-    SetGestureConfig(hwnd_, 0, 1, &gc, sizeof(gc));
+    g_hookTarget = this;
+    if (!g_gestureHook) {
+        g_gestureHook = SetWindowsHookExW(WH_GETMESSAGE, GestureHookProc, nullptr, GetCurrentThreadId());
+    }
     SetTimer(hwnd_, kHibernateTimerId, 60000, nullptr);
     RestoreStartupTabs();
 }
