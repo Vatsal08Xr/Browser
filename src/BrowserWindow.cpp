@@ -326,7 +326,8 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             return 0;
         case WM_CTLCOLOREDIT: {
-            if (reinterpret_cast<HWND>(lParam) == omnibox_ || reinterpret_cast<HWND>(lParam) == findBox_ || reinterpret_cast<HWND>(lParam) == cmdBox_) {
+            HWND hEdit = reinterpret_cast<HWND>(lParam);
+            if (hEdit == omnibox_ || hEdit == findBox_ || hEdit == cmdBox_ || hEdit == groupRenameBox_) {
                 HDC hdc = reinterpret_cast<HDC>(wParam);
                 const auto& theme = Design::CurrentTheme();
                 SetTextColor(hdc, theme.textPrimary);
@@ -1312,12 +1313,21 @@ void BrowserWindow::OnPaint() {
                     brush->SetColor(ToD2DColor(tabs_[i]->GroupColor()));
                     renderTarget_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(static_cast<float>(kSidebarPadding + 8), static_cast<float>(curY + 12)), 4.0f, 4.0f), brush.Get());
 
-                    if (textFormat_) {
+                    if (textFormat_ && !(groupRenameBox_ && IsWindowVisible(groupRenameBox_) && renamingGroupOld_ == grp)) {
                         std::wstring hdr = (collapsed ? L"▸ " : L"▾ ") + grp;
                         brush->SetColor(ToD2DColor(theme.textSecondary));
                         renderTarget_->DrawText(hdr.c_str(), static_cast<UINT32>(hdr.size()), textFormat_.Get(),
                                                 D2D1::RectF(static_cast<float>(kSidebarPadding + 18), static_cast<float>(curY), static_cast<float>(sidebarWidth_ - kSidebarPadding), static_cast<float>(curY + 24)),
                                                 brush.Get());
+                    } else if (groupRenameBox_ && IsWindowVisible(groupRenameBox_) && renamingGroupOld_ == grp) {
+                        D2D1_ROUNDED_RECT rBg = D2D1::RoundedRect(
+                            D2D1::RectF(static_cast<float>(kSidebarPadding + 16), static_cast<float>(curY + 1), static_cast<float>(sidebarWidth_ - kSidebarPadding), static_cast<float>(curY + 23)),
+                            6.0f, 6.0f
+                        );
+                        brush->SetColor(ToD2DColor(theme.surfaceBg));
+                        renderTarget_->FillRoundedRectangle(rBg, brush.Get());
+                        brush->SetColor(ToD2DColor(theme.border));
+                        renderTarget_->DrawRoundedRectangle(rBg, brush.Get(), 1.0f);
                     }
                     curY += 26;
                 }
@@ -1328,6 +1338,13 @@ void BrowserWindow::OnPaint() {
                 }
                 if (anim < 0.05f) continue;
                 if (!(isDragging_ && static_cast<int>(i) == draggingTabIndex_)) {
+                    if (!grp.empty()) {
+                        brush->SetColor(ToD2DColor(tabs_[i]->GroupColor(), 0.10f * anim));
+                        renderTarget_->FillRoundedRectangle(
+                            D2D1::RoundedRect(D2D1::RectF(static_cast<float>(kSidebarPadding), static_cast<float>(curY), static_cast<float>(sidebarWidth_ - kSidebarPadding), static_cast<float>(curY + kTabHeight)), kCornerRadius, kCornerRadius),
+                            brush.Get()
+                        );
+                    }
                     drawTab(i, anim, static_cast<float>(curY));
                     if (!grp.empty()) {
                         brush->SetColor(ToD2DColor(tabs_[i]->GroupColor(), anim));
@@ -2075,15 +2092,33 @@ void BrowserWindow::OnRButtonUp(int pxX, int pxY) {
                 POINT gpt = {pxX, pxY};
                 ClientToScreen(hwnd_, &gpt);
                 float scale = GetDpiForWindow(hwnd_) / 96.0f;
-                std::vector<ContextMenuItem> gitems = {{1, L"Rename Group", false, false}};
+                std::vector<ContextMenuItem> gitems = {
+                    {1, L"Rename Group", false, false},
+                    {0, L"", false, true},
+                    {10, L"Blue", h.color == RGB(96, 165, 250), false},
+                    {11, L"Red", h.color == RGB(248, 113, 113), false},
+                    {12, L"Green", h.color == RGB(52, 211, 153), false},
+                    {13, L"Yellow", h.color == RGB(251, 191, 36), false},
+                    {14, L"Purple", h.color == RGB(167, 139, 250), false}
+                };
                 contextMenu_.Show(hwnd_, gpt.x, gpt.y, scale, Design::IsSystemDarkMode(), std::move(gitems), [this, h](int gcmd) {
                     if (gcmd == 1 && groupRenameBox_) {
                         renamingGroupOld_ = h.name;
                         SetWindowTextW(groupRenameBox_, h.name.c_str());
-                        MoveWindow(groupRenameBox_, DipToPx(h.rect.left + 16), DipToPx(h.rect.top + 1), DipToPx(h.rect.right - h.rect.left - 20), DipToPx(22), TRUE);
+                        MoveWindow(groupRenameBox_, DipToPx(h.rect.left + 24), DipToPx(h.rect.top + 3), DipToPx(h.rect.right - h.rect.left - 32), DipToPx(18), TRUE);
                         ShowWindow(groupRenameBox_, SW_SHOW);
                         SetFocus(groupRenameBox_);
                         SendMessageW(groupRenameBox_, EM_SETSEL, 0, -1);
+                        InvalidateRect(hwnd_, nullptr, FALSE);
+                    } else if (gcmd >= 10 && gcmd <= 14) {
+                        static const COLORREF kColors[] = {
+                            RGB(96, 165, 250), RGB(248, 113, 113), RGB(52, 211, 153), RGB(251, 191, 36), RGB(167, 139, 250)
+                        };
+                        COLORREF col = kColors[gcmd - 10];
+                        for (auto& t : tabs_) {
+                            if (t->GroupName() == h.name) t->SetGroup(h.name, col);
+                        }
+                        InvalidateRect(hwnd_, nullptr, FALSE);
                     }
                 });
                 return;
