@@ -19,6 +19,7 @@ constexpr int kFindBoxId = 1002;
 constexpr int kCmdBoxId = 1003;
 constexpr UINT_PTR kToastTimerId = 1;
 constexpr UINT_PTR kHoverTimerId = 2;
+constexpr UINT_PTR kHibernateTimerId = 3;
 constexpr int kSidebarPadding = 12;
 constexpr int kNavRowTop = 10;
 constexpr int kNavBtnSize = 32;
@@ -260,6 +261,22 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
                 if (!animating) KillTimer(hwnd_, kHoverTimerId);
                 RECT listArea = {0, kTabListTop, sidebarWidth_, kTabListTop + static_cast<int>(tabs_.size()) * (kTabHeight + kTabGap) + 60};
                 InvalidateRect(hwnd_, &listArea, FALSE);
+            } else if (wParam == kHibernateTimerId) {
+                int mins = Settings::GetHibernateMinutes();
+                if (mins > 0) {
+                    auto now = std::chrono::steady_clock::now();
+                    bool anyHibernated = false;
+                    for (size_t i = 0; i < tabs_.size(); ++i) {
+                        if (i == activeTabIndex_) continue;
+                        if (tabs_[i]->IsLoaded() && !tabs_[i]->IsPinned() && !tabs_[i]->IsPlayingAudio()) {
+                            if (now - tabs_[i]->LastActiveTime() >= std::chrono::minutes(mins)) {
+                                tabs_[i]->Hibernate();
+                                anyHibernated = true;
+                            }
+                        }
+                    }
+                    if (anyHibernated) InvalidateRect(hwnd_, nullptr, FALSE);
+                }
             }
             return 0;
         case WM_CTLCOLOREDIT: {
@@ -369,7 +386,11 @@ void BrowserWindow::OnCreate() {
     SendMessageW(cmdBox_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Type a command..."));
 
     InitWebViewEnvironment();
+    SetTimer(hwnd_, kHibernateTimerId, 60000, nullptr);
+    RestoreStartupTabs();
+}
 
+void BrowserWindow::RestoreStartupTabs() {
     auto mode = Settings::GetStartupMode();
     if (mode == Settings::StartupMode::ContinueSession) {
         Session::State saved;
@@ -388,6 +409,57 @@ void BrowserWindow::OnCreate() {
         CreateTab(Omnibox::ResolveInput(Settings::GetStartupUrl()), true);
     } else {
         CreateTab(L"about:blank", true);
+    }
+}
+
+void BrowserWindow::SwitchProfile(const std::wstring& name) {
+    if (name == Settings::GetActiveProfile()) return;
+    SaveSession();
+    bookmarkPopup_.Close();
+    if (findOverlay_.IsVisible()) findOverlay_.Hide();
+
+    tabs_.clear();
+    activeTabIndex_ = 0;
+
+    Settings::SwitchProfile(name);
+    Settings::Load();
+    Storage::LoadBookmarks();
+    Storage::LoadHistory();
+    Storage::LoadDownloads();
+
+    ApplyTheme();
+    RestoreStartupTabs();
+
+    toastText_ = L"Profile: " + Settings::GetActiveProfile();
+    SetTimer(hwnd_, kToastTimerId, 2000, nullptr);
+    InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void BrowserWindow::ShowProfileMenu() {
+    HMENU menu = CreatePopupMenu();
+    auto profiles = Settings::ListProfiles();
+    std::wstring active = Settings::GetActiveProfile();
+    for (size_t i = 0; i < profiles.size(); ++i) {
+        UINT flags = MF_STRING | (profiles[i] == active ? MF_CHECKED : 0);
+        AppendMenuW(menu, flags, static_cast<UINT_PTR>(100 + i), profiles[i].c_str());
+    }
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, 1, L"+ New Profile");
+
+    RECT rc;
+    GetClientRect(hwnd_, &rc);
+    int bottomY = PxToDip(rc.bottom) - 42;
+    POINT pt = {DipToPx(sidebarWidth_ - kSidebarPadding), DipToPx(bottomY)};
+    ClientToScreen(hwnd_, &pt);
+    int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_BOTTOMALIGN, pt.x, pt.y, 0, hwnd_, nullptr);
+    DestroyMenu(menu);
+
+    if (cmd == 1) {
+        std::wstring newName = L"Profile " + std::to_wstring(profiles.size() + 1);
+        Settings::CreateProfile(newName);
+        SwitchProfile(newName);
+    } else if (cmd >= 100 && static_cast<size_t>(cmd - 100) < profiles.size()) {
+        SwitchProfile(profiles[static_cast<size_t>(cmd - 100)]);
     }
 }
 
@@ -474,6 +546,7 @@ void BrowserWindow::SwitchToTab(size_t index) {
     }
     activeTabIndex_ = index;
     Tab* active = tabs_[activeTabIndex_].get();
+    active->TouchActive();
     active->SetBounds(GetWebViewBounds());
     if (webViewEnv_ && !active->IsLoaded()) {
         active->EnsureWebView(
@@ -1005,7 +1078,16 @@ void BrowserWindow::OnPaint() {
                     );
                 }
 
-                if ((tabs_[i]->IsPlayingAudio() || tabs_[i]->IsMuted()) && fluentIconFormat_) {
+                if (tabs_[i]->IsHibernated() && textFormat_) {
+                    brush->SetColor(ToD2DColor(theme.textSecondary, 0.7f));
+                    D2D1_RECT_F zRect = D2D1::RectF(
+                        tabRect.rect.right - 52.0f,
+                        tabRect.rect.top,
+                        tabRect.rect.right - 26.0f,
+                        tabRect.rect.bottom
+                    );
+                    renderTarget_->DrawText(L"zzz", 3, textFormat_.Get(), zRect, brush.Get());
+                } else if ((tabs_[i]->IsPlayingAudio() || tabs_[i]->IsMuted()) && fluentIconFormat_) {
                     brush->SetColor(ToD2DColor(tabs_[i]->IsMuted() ? theme.textSecondary : theme.accent, opacity));
                     D2D1_RECT_F spkRect = D2D1::RectF(
                         tabRect.rect.right - 46.0f,
@@ -1116,7 +1198,7 @@ void BrowserWindow::OnPaint() {
                 renderTarget_->DrawText(msgText.c_str(), static_cast<UINT32>(msgText.size()), textFormat_.Get(), tr, brush.Get());
             }
 
-            // Bottom-left bar: Bookmark vector ribbon (idx 0) + Settings gear (idx 1)
+            // Bottom-left bar: Bookmark vector ribbon (idx 0) + Settings gear (idx 1) + Profile Switcher (idx 2)
             float bottomY = clientH - 42.0f;
             for (int b = 0; b < 2; ++b) {
                 float bx = static_cast<float>(kSidebarPadding + b * 38);
@@ -1139,6 +1221,28 @@ void BrowserWindow::OnPaint() {
                     auto* fmt = fluentIconFormat_ ? fluentIconFormat_.Get() : iconFormat_.Get();
                     brush->SetColor(ToD2DColor(theme.textSecondary));
                     renderTarget_->DrawText(L"\uE713", 1, fmt, bRect, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                }
+            }
+            {
+                float px = static_cast<float>(sidebarWidth_ - kSidebarPadding - 108);
+                D2D1_RECT_F pRect = D2D1::RectF(px, bottomY, px + 108.0f, bottomY + 32.0f);
+                D2D1_ROUNDED_RECT prRect = D2D1::RoundedRect(pRect, 6.0f, 6.0f);
+                if (hoveredBottomBtn_ == 2) {
+                    brush->SetColor(ToD2DColor(theme.hoverTabBg));
+                    renderTarget_->FillRoundedRectangle(prRect, brush.Get());
+                    brush->SetColor(ToD2DColor(theme.border));
+                    renderTarget_->DrawRoundedRectangle(prRect, brush.Get(), 1.0f);
+                }
+                if (fluentIconFormat_ || iconFormat_) {
+                    auto* fmt = fluentIconFormat_ ? fluentIconFormat_.Get() : iconFormat_.Get();
+                    brush->SetColor(ToD2DColor(theme.textSecondary));
+                    renderTarget_->DrawText(L"\uE77B", 1, fmt, D2D1::RectF(px + 4.0f, bottomY, px + 26.0f, bottomY + 32.0f), brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                }
+                if (textFormat_) {
+                    std::wstring prof = Settings::GetActiveProfile();
+                    brush->SetColor(ToD2DColor(theme.textSecondary));
+                    renderTarget_->DrawText(prof.c_str(), static_cast<UINT32>(prof.size()), textFormat_.Get(),
+                                            D2D1::RectF(px + 28.0f, bottomY, px + 104.0f, bottomY + 32.0f), brush.Get());
                 }
             }
         }
@@ -1217,6 +1321,12 @@ void BrowserWindow::OnLButtonDown(int pxX, int pxY) {
     GetClientRect(hwnd_, &rc);
     int bottomY = PxToDip(rc.bottom) - 42;
     if (sidebarVisible_ && y >= bottomY && y <= bottomY + 32) {
+        int px = sidebarWidth_ - kSidebarPadding - 108;
+        if (x >= px && x <= px + 108) {
+            bookmarkPopup_.Close();
+            ShowProfileMenu();
+            return;
+        }
         for (int b = 0; b < 2; ++b) {
             int bx = kSidebarPadding + b * 38;
             if (x >= bx && x <= bx + 32) {
@@ -1404,17 +1514,28 @@ void BrowserWindow::OnMouseMove(int pxX, int pxY) {
     int bottomY = PxToDip(rc.bottom) - 42;
     int bottomBtn = -1;
     if (sidebarVisible_ && y >= bottomY && y <= bottomY + 32) {
-        for (int b = 0; b < 2; ++b) {
-            int bx = kSidebarPadding + b * 38;
-            if (x >= bx && x <= bx + 32) {
-                bottomBtn = b;
-                break;
+        int px = sidebarWidth_ - kSidebarPadding - 108;
+        if (x >= px && x <= px + 108) {
+            bottomBtn = 2;
+        } else {
+            for (int b = 0; b < 2; ++b) {
+                int bx = kSidebarPadding + b * 38;
+                if (x >= bx && x <= bx + 32) {
+                    bottomBtn = b;
+                    break;
+                }
             }
         }
     }
     if (bottomBtn != hoveredBottomBtn_) {
         auto invBtn = [&](int b) {
             if (b < 0) return;
+            if (b == 2) {
+                int px = sidebarWidth_ - kSidebarPadding - 108;
+                RECT r = {DipToPx(px), DipToPx(bottomY), DipToPx(px + 108), DipToPx(bottomY + 32)};
+                InvalidateRect(hwnd_, &r, FALSE);
+                return;
+            }
             int bx = kSidebarPadding + b * 38;
             RECT r = {DipToPx(bx), DipToPx(bottomY), DipToPx(bx + 32), DipToPx(bottomY + 32)};
             InvalidateRect(hwnd_, &r, FALSE);

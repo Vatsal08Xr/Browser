@@ -60,6 +60,9 @@ private:
     void UpdateOmniboxText();
     void ApplyTheme();
     void SaveSession();
+    void RestoreStartupTabs();
+    void SwitchProfile(const std::wstring& name);
+    void ShowProfileMenu();
 
     RECT GetWebViewBounds() const;
     int TabIndexAt(int x, int y) const;

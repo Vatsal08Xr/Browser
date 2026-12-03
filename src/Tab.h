@@ -5,6 +5,7 @@
 #include <WebView2.h>
 #include <string>
 #include <functional>
+#include <chrono>
 #include <cstdint>
 #include <vector>
 
@@ -21,6 +22,10 @@ public:
     bool IsPinned() const { return isPinned_; }
     bool IsPlayingAudio() const { return isPlayingAudio_; }
     bool IsMuted() const { return isMuted_; }
+    bool IsHibernated() const { return isHibernated_; }
+    void Hibernate();
+    void TouchActive();
+    std::chrono::steady_clock::time_point LastActiveTime() const { return lastActiveTime_; }
     void ToggleMute();
 
     void SetTitle(const std::wstring& title) { title_ = title; }
@@ -71,6 +76,8 @@ private:
     bool isPinned_ = false;
     bool isPlayingAudio_ = false;
     bool isMuted_ = false;
+    bool isHibernated_ = false;
+    std::chrono::steady_clock::time_point lastActiveTime_ = std::chrono::steady_clock::now();
 
     std::vector<BYTE> faviconPixels_;
     UINT faviconW_ = 0;

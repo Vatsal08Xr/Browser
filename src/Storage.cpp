@@ -1,4 +1,5 @@
 #include "Storage.h"
+#include "Settings.h"
 #include <windows.h>
 #include <shlobj.h>
 #include <fstream>
@@ -60,11 +61,7 @@ bool ReadJsonString(const std::string& json, size_t& pos, std::string& out) {
 }
 
 std::wstring GetFilePath(const wchar_t* filename) {
-    wchar_t localAppData[MAX_PATH] = {};
-    SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, localAppData);
-    std::wstring dir = std::wstring(localAppData) + L"\\SearchBrowser";
-    CreateDirectoryW(dir.c_str(), nullptr);
-    return dir + L"\\" + filename;
+    return Settings::GetProfileDir() + L"\\" + filename;
 }
 
 void LoadList(const wchar_t* filename, std::vector<Entry>& outList) {
@@ -188,11 +185,7 @@ const std::vector<Entry>& GetHistory() { return g_history; }
 static std::vector<DownloadEntry> g_downloads;
 
 static std::wstring GetDownloadsPath() {
-    wchar_t localAppData[MAX_PATH] = {};
-    if (GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH) > 0) {
-        return std::wstring(localAppData) + L"\\SearchBrowser\\downloads.json";
-    }
-    return L"downloads.json";
+    return Settings::GetProfileDir() + L"\\downloads.json";
 }
 
 void LoadDownloads() {

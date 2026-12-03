@@ -39,6 +39,7 @@ void Tab::EnsureWebView(
 ) {
     if (controller_ || isInitializing_ || !env) return;
     isInitializing_ = true;
+    TouchActive();
     env_ = env;
 
     env->CreateCoreWebView2Controller(
@@ -309,6 +310,8 @@ void Tab::EnsureWebView(
                                         if (eq != std::wstring::npos) {
                                             Settings::SetShortcut(rest.substr(0, eq), rest.substr(eq + 1));
                                         }
+                                    } else if (msg.rfind(L"hibernate:", 0) == 0) {
+                                        Settings::SetHibernateMinutes(static_cast<int>(wcstol(msg.substr(10).c_str(), nullptr, 10)));
                                     }
                                     else if (msg == L"open-default-apps") {
                                         ShellExecuteW(parentHwnd, L"open", L"ms-settings:defaultapps", nullptr, nullptr, SW_SHOWNORMAL);
@@ -752,4 +755,20 @@ void Tab::ToggleMute() {
         isMuted_ = !isMuted_;
         webview8->put_IsMuted(isMuted_ ? TRUE : FALSE);
     }
+}
+
+void Tab::TouchActive() {
+    lastActiveTime_ = std::chrono::steady_clock::now();
+    isHibernated_ = false;
+}
+
+void Tab::Hibernate() {
+    if (!controller_ || isHibernated_) return;
+    find_.Reset();
+    controller_->Close();
+    controller_.Reset();
+    webview_.Reset();
+    env_.Reset();
+    isLoading_ = false;
+    isHibernated_ = true;
 }

@@ -18,6 +18,8 @@ int g_winY = CW_USEDEFAULT;
 int g_winW = 1280;
 int g_winH = 820;
 bool g_winMax = false;
+int g_hibernateMinutes = 30;
+std::wstring g_activeProfile;
 
 std::string WideToUtf8(const std::wstring& w) {
     if (w.empty()) return "";
@@ -28,12 +30,31 @@ std::string WideToUtf8(const std::wstring& w) {
     return out;
 }
 
-std::wstring GetSettingsFilePath() {
+std::wstring Utf8ToWideLocal(const std::string& s) {
+    if (s.empty()) return L"";
+    int len = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
+    if (len <= 1) return L"";
+    std::wstring out(len - 1, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, out.data(), len);
+    return out;
+}
+
+std::wstring GetBaseDir() {
     wchar_t localAppData[MAX_PATH] = {};
     SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, localAppData);
     std::wstring dir = std::wstring(localAppData) + L"\\SearchBrowser";
     CreateDirectoryW(dir.c_str(), nullptr);
-    return dir + L"\\settings.json";
+    return dir;
+}
+
+std::wstring GetProfilesRoot() {
+    std::wstring dir = GetBaseDir() + L"\\profiles";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    return dir;
+}
+
+std::wstring GetSettingsFilePath() {
+    return GetProfileDir() + L"\\settings.json";
 }
 
 } // namespace
@@ -80,6 +101,65 @@ void SetWindowState(int x, int y, int w, int h, bool maximized) {
     g_winX = x; g_winY = y; g_winW = w; g_winH = h; g_winMax = maximized;
 }
 
+int GetHibernateMinutes() { return g_hibernateMinutes; }
+void SetHibernateMinutes(int minutes) { g_hibernateMinutes = minutes; }
+
+std::wstring GetActiveProfile() {
+    if (g_activeProfile.empty()) {
+        std::wstring marker = GetBaseDir() + L"\\active_profile.txt";
+        std::ifstream f(WideToUtf8(marker), std::ios::binary);
+        if (f.is_open()) {
+            std::string s((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) s.pop_back();
+            if (!s.empty()) g_activeProfile = Utf8ToWideLocal(s);
+        }
+        if (g_activeProfile.empty()) g_activeProfile = L"Default";
+    }
+    return g_activeProfile;
+}
+
+std::wstring GetProfileDir() {
+    std::wstring dir = GetProfilesRoot() + L"\\" + GetActiveProfile();
+    CreateDirectoryW(dir.c_str(), nullptr);
+    return dir;
+}
+
+std::vector<std::wstring> ListProfiles() {
+    std::vector<std::wstring> res;
+    std::wstring root = GetProfilesRoot();
+    GetProfileDir(); // ensure active profile dir exists
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((root + L"\\*").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+                wcscmp(fd.cFileName, L".") != 0 && wcscmp(fd.cFileName, L"..") != 0) {
+                res.push_back(fd.cFileName);
+            }
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    if (res.empty()) res.push_back(L"Default");
+    return res;
+}
+
+bool CreateProfile(const std::wstring& name) {
+    if (name.empty()) return false;
+    std::wstring dir = GetProfilesRoot() + L"\\" + name;
+    CreateDirectoryW(dir.c_str(), nullptr);
+    return true;
+}
+
+bool SwitchProfile(const std::wstring& name) {
+    if (name.empty()) return false;
+    CreateProfile(name);
+    g_activeProfile = name;
+    std::wstring marker = GetBaseDir() + L"\\active_profile.txt";
+    std::ofstream f(WideToUtf8(marker), std::ios::binary | std::ios::trunc);
+    if (f.is_open()) f << WideToUtf8(name);
+    return true;
+}
+
 namespace {
 std::vector<ShortcutBinding>& GetShortcutsMutable();
 }
@@ -91,6 +171,8 @@ void Load() {
         g_darkMode = true;
         g_adBlockEnabled = true;
         g_startupMode = StartupMode::NewTab;
+        g_startupUrl = L"https://duckduckgo.com";
+        g_hibernateMinutes = 30;
         return;
     }
     std::ostringstream ss;
@@ -142,6 +224,7 @@ void Load() {
     g_winY = readInt("\"winY\"", CW_USEDEFAULT);
     g_winW = readInt("\"winW\"", 1280);
     g_winH = readInt("\"winH\"", 820);
+    g_hibernateMinutes = readInt("\"hibernateMinutes\"", 30);
 
     for (auto& s : GetShortcutsMutable()) {
         std::string key = "\"shortcut_" + WideToUtf8(s.action) + "\"";
@@ -177,7 +260,8 @@ bool Save() {
          << "  \"winY\": " << g_winY << ",\n"
          << "  \"winW\": " << g_winW << ",\n"
          << "  \"winH\": " << g_winH << ",\n"
-         << "  \"winMax\": " << (g_winMax ? "true" : "false");
+         << "  \"winMax\": " << (g_winMax ? "true" : "false") << ",\n"
+         << "  \"hibernateMinutes\": " << g_hibernateMinutes;
     for (const auto& s : GetShortcuts()) {
         file << ",\n  \"shortcut_" << WideToUtf8(s.action) << "\": \"" << WideToUtf8(s.keys) << "\"";
     }

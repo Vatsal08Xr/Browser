@@ -1,4 +1,5 @@
 #include "Session.h"
+#include "Settings.h"
 #include <windows.h>
 #include <shlobj.h>
 #include <fstream>
@@ -90,11 +91,7 @@ bool ReadJsonString(const std::string& json, size_t& pos, std::string& out) {
 } // namespace
 
 std::wstring GetSessionFilePath() {
-    wchar_t localAppData[MAX_PATH] = {};
-    SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, localAppData);
-    std::wstring dir = std::wstring(localAppData) + L"\\SearchBrowser";
-    CreateDirectoryW(dir.c_str(), nullptr);
-    return dir + L"\\session.json";
+    return Settings::GetProfileDir() + L"\\session.json";
 }
 
 bool Save(const State& state) {

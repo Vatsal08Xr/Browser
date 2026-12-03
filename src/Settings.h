@@ -37,6 +37,15 @@ void SetStartupUrl(const std::wstring& url);
 void GetWindowState(int& x, int& y, int& w, int& h, bool& maximized);
 void SetWindowState(int x, int y, int w, int h, bool maximized);
 
+int GetHibernateMinutes();
+void SetHibernateMinutes(int minutes);
+
+std::wstring GetProfileDir();
+std::wstring GetActiveProfile();
+std::vector<std::wstring> ListProfiles();
+bool CreateProfile(const std::wstring& name);
+bool SwitchProfile(const std::wstring& name);
+
 struct ShortcutBinding {
     std::wstring action;
     std::wstring label;
