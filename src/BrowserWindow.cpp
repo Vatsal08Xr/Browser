@@ -1489,7 +1489,7 @@ void BrowserWindow::ToggleFindOverlay() {
     if (scale <= 0.0f) scale = 1.0f;
     RECT rc;
     GetClientRect(hwnd_, &rc);
-    POINT pt = { rc.right - static_cast<int>(316 * scale), static_cast<int>(44 * scale) };
+    POINT pt = { rc.right - static_cast<int>(360 * scale), static_cast<int>(52 * scale) };
     ClientToScreen(hwnd_, &pt);
     findOverlay_.Show(
         hwnd_, pt.x, pt.y, scale,
@@ -1502,6 +1502,7 @@ void BrowserWindow::ToggleFindOverlay() {
         },
         [this]() {
             if (activeTabIndex_ < tabs_.size()) {
+                tabs_[activeTabIndex_]->StopFind();
                 tabs_[activeTabIndex_]->FocusWebView();
             }
         }

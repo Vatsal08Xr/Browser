@@ -44,10 +44,13 @@ void FindOverlay::Show(HWND parent, int screenX, int screenY, float dpiScale,
             parent_, nullptr, GetModuleHandleW(nullptr), this
         );
 
+        HRGN rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, h, h);
+        SetWindowRgn(hwnd_, rgn, TRUE);
+
         int editH = static_cast<int>(22 * dpiScale_);
         int editY = (h - editH) / 2;
-        int editX = static_cast<int>(10 * dpiScale_);
-        int editW = static_cast<int>(150 * dpiScale_);
+        int editX = static_cast<int>(18 * dpiScale_);
+        int editW = static_cast<int>(160 * dpiScale_);
 
         edit_ = CreateWindowExW(
             0, L"EDIT", L"",
@@ -62,7 +65,7 @@ void FindOverlay::Show(HWND parent, int screenX, int screenY, float dpiScale,
             DEFAULT_PITCH | FF_SWISS, L"Segoe UI"
         );
         SendMessageW(edit_, WM_SETFONT, reinterpret_cast<WPARAM>(editFont_), TRUE);
-        SendMessageW(edit_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Find in page..."));
+        SendMessageW(edit_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Find on page"));
 
         SetWindowLongPtrW(edit_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
         origEditProc_ = reinterpret_cast<WNDPROC>(
@@ -165,9 +168,9 @@ LRESULT FindOverlay::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             int x = GET_X_LPARAM(lParam);
             float dipX = x / dpiScale_;
             int prev = hoveredBtn_;
-            if (dipX >= 224 && dipX < 248) hoveredBtn_ = 0;
-            else if (dipX >= 248 && dipX < 272) hoveredBtn_ = 1;
-            else if (dipX >= 272 && dipX <= 298) hoveredBtn_ = 2;
+            if (dipX >= 244 && dipX < 268) hoveredBtn_ = 0;
+            else if (dipX >= 274 && dipX < 298) hoveredBtn_ = 1;
+            else if (dipX >= 304 && dipX <= 328) hoveredBtn_ = 2;
             else hoveredBtn_ = -1;
             if (hoveredBtn_ != prev) InvalidateRect(hwnd_, nullptr, FALSE);
             return 0;
@@ -177,11 +180,11 @@ LRESULT FindOverlay::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             float dipX = x / dpiScale_;
             wchar_t buf[256] = {};
             GetWindowTextW(edit_, buf, 256);
-            if (dipX >= 224 && dipX < 248) {
+            if (dipX >= 244 && dipX < 268) {
                 if (onFind_) onFind_(buf, false);
-            } else if (dipX >= 248 && dipX < 272) {
+            } else if (dipX >= 274 && dipX < 298) {
                 if (onFind_) onFind_(buf, true);
-            } else if (dipX >= 272 && dipX <= 298) {
+            } else if (dipX >= 304 && dipX <= 328) {
                 Hide();
             }
             return 0;
@@ -208,7 +211,7 @@ void FindOverlay::EnsureD2D() {
         textFormat_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     }
     if (dwriteFactory_ && !iconFormat_) {
-        dwriteFactory_->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 14.0f, L"en-us", iconFormat_.GetAddressOf());
+        dwriteFactory_->CreateTextFormat(L"Segoe Fluent Icons", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 12.0f, L"en-us", iconFormat_.GetAddressOf());
         iconFormat_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
         iconFormat_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     }
@@ -232,7 +235,7 @@ void FindOverlay::Render() {
 
     ComPtr<ID2D1SolidColorBrush> brush;
     renderTarget_->CreateSolidColorBrush(D2D1::ColorF(0x333333), brush.GetAddressOf());
-    D2D1_ROUNDED_RECT bg = D2D1::RoundedRect(D2D1::RectF(0.5f, 0.5f, width_ - 0.5f, height_ - 0.5f), 8.0f, 8.0f);
+    D2D1_ROUNDED_RECT bg = D2D1::RoundedRect(D2D1::RectF(0.5f, 0.5f, width_ - 0.5f, height_ - 0.5f), 20.0f, 20.0f);
     renderTarget_->DrawRoundedRectangle(bg, brush.Get(), 1.0f);
 
     if (hasQuery_ && textFormat_) {
@@ -240,20 +243,20 @@ void FindOverlay::Render() {
         swprintf_s(countBuf, L"%d/%d", currentMatch_, totalMatches_);
         brush->SetColor(D2D1::ColorF(0x888888));
         renderTarget_->DrawText(countBuf, static_cast<UINT32>(wcslen(countBuf)), textFormat_.Get(),
-                                D2D1::RectF(165.0f, 0.0f, 222.0f, static_cast<float>(height_)), brush.Get());
+                                D2D1::RectF(184.0f, 0.0f, 236.0f, static_cast<float>(height_)), brush.Get());
     }
 
-    const wchar_t* icons[3] = { L"↑", L"↓", L"×" };
-    float xs[3] = { 224.0f, 248.0f, 272.0f };
+    const wchar_t* icons[3] = { L"\uE70E", L"\uE70D", L"\uE711" };
+    float xs[3] = { 244.0f, 274.0f, 304.0f };
     for (int i = 0; i < 3; ++i) {
         if (hoveredBtn_ == i) {
             brush->SetColor(D2D1::ColorF(0x2A2A2A));
-            renderTarget_->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(xs[i], 6.0f, xs[i] + 22.0f, height_ - 6.0f), 4.0f, 4.0f), brush.Get());
+            renderTarget_->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(xs[i], 8.0f, xs[i] + 24.0f, height_ - 8.0f), 12.0f, 12.0f), brush.Get());
         }
         brush->SetColor(D2D1::ColorF(hoveredBtn_ == i ? 0xFFFFFF : 0xAAAAAA));
         if (iconFormat_) {
             renderTarget_->DrawText(icons[i], 1, iconFormat_.Get(),
-                                    D2D1::RectF(xs[i], 0.0f, xs[i] + 22.0f, static_cast<float>(height_)), brush.Get());
+                                    D2D1::RectF(xs[i], 0.0f, xs[i] + 24.0f, static_cast<float>(height_)), brush.Get());
         }
     }
 

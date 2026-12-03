@@ -38,7 +38,7 @@ private:
     HBRUSH editBgBrush_ = nullptr;
 
     float dpiScale_ = 1.0f;
-    int width_ = 300;
+    int width_ = 340;
     int height_ = 40;
     int currentMatch_ = 0;
     int totalMatches_ = 0;
