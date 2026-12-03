@@ -115,9 +115,13 @@ private:
     void ToggleFindOverlay();
 
     std::unordered_map<std::wstring, bool> collapsedGroups_;
+    std::unordered_map<std::wstring, float> groupAnimProgress_;
     int nextGroupId_ = 1;
-    struct GroupHeaderHit { RECT rect; std::wstring name; };
+    struct GroupHeaderHit { RECT rect; std::wstring name; COLORREF color; };
     std::vector<GroupHeaderHit> groupHeaderHits_;
+    std::wstring dragHoverGroup_;
+    HWND groupRenameBox_ = nullptr;
+    std::wstring renamingGroupOld_;
 
     int panStartX_ = 0;
     int panStartY_ = 0;

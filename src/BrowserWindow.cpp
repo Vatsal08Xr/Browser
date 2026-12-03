@@ -17,9 +17,20 @@ constexpr wchar_t kWindowClass[] = L"SearchBrowserWindow";
 constexpr int kOmniboxId = 1001;
 constexpr int kFindBoxId = 1002;
 constexpr int kCmdBoxId = 1003;
+constexpr int kGroupRenameBoxId = 1004;
 constexpr UINT_PTR kToastTimerId = 1;
 constexpr UINT_PTR kHoverTimerId = 2;
 constexpr UINT_PTR kHibernateTimerId = 3;
+constexpr UINT_PTR kGroupAnimTimerId = 4;
+
+void ApplyDarkMenuTheme(HMENU menu) {
+    static HBRUSH darkMenuBrush = CreateSolidBrush(RGB(26, 26, 26));
+    MENUINFO mi = {};
+    mi.cbSize = sizeof(mi);
+    mi.fMask = MIM_BACKGROUND | MIM_APPLYTOSUBMENUS;
+    mi.hbrBack = darkMenuBrush;
+    SetMenuInfo(menu, &mi);
+}
 
 HHOOK g_gestureHook = nullptr;
 BrowserWindow* g_hookTarget = nullptr;
@@ -292,6 +303,20 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
                     }
                     if (anyHibernated) InvalidateRect(hwnd_, nullptr, FALSE);
                 }
+            } else if (wParam == kGroupAnimTimerId) {
+                bool animating = false;
+                for (auto& kv : collapsedGroups_) {
+                    float target = kv.second ? 0.0f : 1.0f;
+                    float& cur = groupAnimProgress_[kv.first];
+                    if (std::abs(cur - target) > 0.02f) {
+                        cur += (target - cur) * 0.25f;
+                        animating = true;
+                    } else {
+                        cur = target;
+                    }
+                }
+                if (!animating) KillTimer(hwnd_, kGroupAnimTimerId);
+                InvalidateRect(hwnd_, nullptr, FALSE);
             }
             return 0;
         case WM_CTLCOLOREDIT: {
@@ -437,6 +462,38 @@ void BrowserWindow::OnCreate() {
     SendMessageW(cmdBox_, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), TRUE);
     SendMessageW(cmdBox_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Type a command..."));
 
+    groupRenameBox_ = CreateWindowExW(
+        0, L"EDIT", L"",
+        WS_CHILD | ES_AUTOHSCROLL,
+        0, 0, 100, 22,
+        hwnd_, reinterpret_cast<HMENU>(kGroupRenameBoxId), nullptr, nullptr
+    );
+    SendMessageW(groupRenameBox_, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), TRUE);
+    SetWindowSubclass(groupRenameBox_, [](HWND h, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR ref) -> LRESULT {
+        auto* self = reinterpret_cast<BrowserWindow*>(ref);
+        if (m == WM_KEYDOWN && wp == VK_RETURN) {
+            wchar_t buf[128] = {};
+            GetWindowTextW(h, buf, 128);
+            std::wstring newName(buf);
+            if (!newName.empty() && !self->renamingGroupOld_.empty() && newName != self->renamingGroupOld_) {
+                for (auto& t : self->tabs_) {
+                    if (t->GroupName() == self->renamingGroupOld_) t->SetGroup(newName, t->GroupColor());
+                }
+                if (self->collapsedGroups_.count(self->renamingGroupOld_)) {
+                    self->collapsedGroups_[newName] = self->collapsedGroups_[self->renamingGroupOld_];
+                    self->collapsedGroups_.erase(self->renamingGroupOld_);
+                }
+            }
+            ShowWindow(h, SW_HIDE);
+            InvalidateRect(self->hwnd_, nullptr, FALSE);
+            return 0;
+        }
+        if ((m == WM_KEYDOWN && wp == VK_ESCAPE) || m == WM_KILLFOCUS) {
+            ShowWindow(h, SW_HIDE);
+        }
+        return DefSubclassProc(h, m, wp, lp);
+    }, 2, reinterpret_cast<DWORD_PTR>(this));
+
     InitWebViewEnvironment();
     g_hookTarget = this;
     if (!g_gestureHook) {
@@ -493,6 +550,7 @@ void BrowserWindow::SwitchProfile(const std::wstring& name) {
 
 void BrowserWindow::ShowProfileMenu() {
     HMENU menu = CreatePopupMenu();
+    ApplyDarkMenuTheme(menu);
     auto profiles = Settings::ListProfiles();
     std::wstring active = Settings::GetActiveProfile();
     for (size_t i = 0; i < profiles.size(); ++i) {
@@ -1195,7 +1253,13 @@ void BrowserWindow::OnPaint() {
                     lastGrp = grp;
                     bool collapsed = collapsedGroups_[grp];
                     RECT hr = {kSidebarPadding, curY, sidebarWidth_ - kSidebarPadding, curY + 24};
-                    groupHeaderHits_.push_back({hr, grp});
+                    groupHeaderHits_.push_back({hr, grp, tabs_[i]->GroupColor()});
+                    if (dragHoverGroup_ == grp) {
+                        brush->SetColor(ToD2DColor(theme.hoverTabBg));
+                        renderTarget_->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(static_cast<float>(hr.left), static_cast<float>(hr.top), static_cast<float>(hr.right), static_cast<float>(hr.bottom)), 6.0f, 6.0f), brush.Get());
+                        brush->SetColor(ToD2DColor(theme.accent));
+                        renderTarget_->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(static_cast<float>(hr.left), static_cast<float>(hr.top), static_cast<float>(hr.right), static_cast<float>(hr.bottom)), 6.0f, 6.0f), brush.Get(), 1.0f);
+                    }
 
                     brush->SetColor(ToD2DColor(tabs_[i]->GroupColor()));
                     renderTarget_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(static_cast<float>(kSidebarPadding + 8), static_cast<float>(curY + 12)), 4.0f, 4.0f), brush.Get());
@@ -1209,18 +1273,23 @@ void BrowserWindow::OnPaint() {
                     }
                     curY += 26;
                 }
-                if (!grp.empty() && collapsedGroups_[grp]) continue;
+                float anim = 1.0f;
+                if (!grp.empty()) {
+                    auto it = groupAnimProgress_.find(grp);
+                    anim = (it != groupAnimProgress_.end()) ? it->second : (collapsedGroups_[grp] ? 0.0f : 1.0f);
+                }
+                if (anim < 0.05f) continue;
                 if (!(isDragging_ && static_cast<int>(i) == draggingTabIndex_)) {
-                    drawTab(i, 1.0f, static_cast<float>(curY));
+                    drawTab(i, anim, static_cast<float>(curY));
                     if (!grp.empty()) {
-                        brush->SetColor(ToD2DColor(tabs_[i]->GroupColor()));
+                        brush->SetColor(ToD2DColor(tabs_[i]->GroupColor(), anim));
                         renderTarget_->FillRoundedRectangle(
                             D2D1::RoundedRect(D2D1::RectF(static_cast<float>(kSidebarPadding), static_cast<float>(curY + 4), static_cast<float>(kSidebarPadding + 3), static_cast<float>(curY + kTabHeight - 4)), 1.5f, 1.5f),
                             brush.Get()
                         );
                     }
                 }
-                curY += kTabHeight + kTabGap;
+                curY += static_cast<int>((kTabHeight + kTabGap) * anim);
             }
             if (isDragging_ && draggingTabIndex_ >= 0 && static_cast<size_t>(draggingTabIndex_) < tabs_.size()) {
                 float ghostTop = static_cast<float>(dragCurrentY_ - kTabHeight / 2);
@@ -1405,7 +1474,11 @@ void BrowserWindow::OnLButtonDown(int pxX, int pxY) {
     if (sidebarVisible_) {
         for (const auto& h : groupHeaderHits_) {
             if (x >= h.rect.left && x <= h.rect.right && y >= h.rect.top && y <= h.rect.bottom) {
+                if (groupAnimProgress_.find(h.name) == groupAnimProgress_.end()) {
+                    groupAnimProgress_[h.name] = collapsedGroups_[h.name] ? 0.0f : 1.0f;
+                }
                 collapsedGroups_[h.name] = !collapsedGroups_[h.name];
+                SetTimer(hwnd_, kGroupAnimTimerId, 16, nullptr);
                 InvalidateRect(hwnd_, nullptr, FALSE);
                 return;
             }
@@ -1556,8 +1629,23 @@ void BrowserWindow::OnLButtonUp(int, int) {
     }
     if (draggingTabIndex_ >= 0) {
         ReleaseCapture();
+        if (isDragging_ && !dragHoverGroup_.empty() && static_cast<size_t>(draggingTabIndex_) < tabs_.size()) {
+            COLORREF col = RGB(96, 165, 250);
+            for (const auto& h : groupHeaderHits_) {
+                if (h.name == dragHoverGroup_) { col = h.color; break; }
+            }
+            tabs_[draggingTabIndex_]->SetGroup(dragHoverGroup_, col);
+        } else if (isDragging_ && static_cast<size_t>(draggingTabIndex_) < tabs_.size() && !tabs_[draggingTabIndex_]->GroupName().empty()) {
+            // If dragged onto an ungrouped tab or below groups, ungroup it
+            int target = TabIndexAt(PxToDip(0) + kSidebarPadding + 10, dragCurrentY_);
+            if (target >= 0 && static_cast<size_t>(target) < tabs_.size() && tabs_[target]->GroupName().empty()) {
+                tabs_[draggingTabIndex_]->SetGroup(L"", RGB(96, 165, 250));
+            }
+        }
+        dragHoverGroup_.clear();
         draggingTabIndex_ = -1;
         isDragging_ = false;
+        InvalidateRect(hwnd_, nullptr, FALSE);
     }
 }
 
@@ -1616,7 +1704,14 @@ void BrowserWindow::OnMouseMove(int pxX, int pxY) {
                 }
                 draggingTabIndex_ = target;
             }
-            RECT tabArea = {0, kTabListTop, sidebarWidth_, kTabListTop + static_cast<int>(tabs_.size()) * (kTabHeight + kTabGap) + kTabHeight};
+            dragHoverGroup_.clear();
+            for (const auto& h : groupHeaderHits_) {
+                if (dragCurrentY_ >= h.rect.top && dragCurrentY_ <= h.rect.bottom) {
+                    dragHoverGroup_ = h.name;
+                    break;
+                }
+            }
+            RECT tabArea = {0, kTabListTop, sidebarWidth_, kTabListTop + static_cast<int>(tabs_.size()) * (kTabHeight + kTabGap) + kTabHeight + 60};
             InvalidateRect(hwnd_, &tabArea, FALSE);
         }
         return;
@@ -1927,10 +2022,34 @@ void BrowserWindow::OnRButtonUp(int pxX, int pxY) {
         }
     }
 
+    if (sidebarVisible_) {
+        for (const auto& h : groupHeaderHits_) {
+            if (x >= h.rect.left && x <= h.rect.right && y >= h.rect.top && y <= h.rect.bottom) {
+                HMENU gmenu = CreatePopupMenu();
+                ApplyDarkMenuTheme(gmenu);
+                AppendMenuW(gmenu, MF_STRING, 1, L"Rename Group");
+                POINT gpt = {x, y};
+                ClientToScreen(hwnd_, &gpt);
+                int gcmd = TrackPopupMenu(gmenu, TPM_RETURNCMD | TPM_RIGHTBUTTON, gpt.x, gpt.y, 0, hwnd_, nullptr);
+                DestroyMenu(gmenu);
+                if (gcmd == 1 && groupRenameBox_) {
+                    renamingGroupOld_ = h.name;
+                    SetWindowTextW(groupRenameBox_, h.name.c_str());
+                    MoveWindow(groupRenameBox_, DipToPx(h.rect.left + 16), DipToPx(h.rect.top + 1), DipToPx(h.rect.right - h.rect.left - 20), DipToPx(22), TRUE);
+                    ShowWindow(groupRenameBox_, SW_SHOW);
+                    SetFocus(groupRenameBox_);
+                    SendMessageW(groupRenameBox_, EM_SETSEL, 0, -1);
+                }
+                return;
+            }
+        }
+    }
+
     int idx = TabIndexAt(x, y);
     if (idx < 0) return;
 
     HMENU menu = CreatePopupMenu();
+    ApplyDarkMenuTheme(menu);
     AppendMenuW(menu, MF_STRING, 1, L"Reload");
     AppendMenuW(menu, MF_STRING, 2, L"Duplicate");
     AppendMenuW(menu, MF_STRING, 4, tabs_[idx]->IsPinned() ? L"Unpin Tab" : L"Pin Tab");
