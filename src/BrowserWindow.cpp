@@ -1186,9 +1186,41 @@ void BrowserWindow::OnPaint() {
                 }
             };
 
+            groupHeaderHits_.clear();
+            int curY = kTabListTop + (pinnedCount > 0 ? 52 : 0);
+            std::wstring lastGrp;
             for (size_t i = pinnedCount; i < tabs_.size(); ++i) {
-                if (isDragging_ && static_cast<int>(i) == draggingTabIndex_) continue;
-                drawTab(i, 1.0f);
+                const auto& grp = tabs_[i]->GroupName();
+                if (!grp.empty() && grp != lastGrp) {
+                    lastGrp = grp;
+                    bool collapsed = collapsedGroups_[grp];
+                    RECT hr = {kSidebarPadding, curY, sidebarWidth_ - kSidebarPadding, curY + 24};
+                    groupHeaderHits_.push_back({hr, grp});
+
+                    brush->SetColor(ToD2DColor(tabs_[i]->GroupColor()));
+                    renderTarget_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(static_cast<float>(kSidebarPadding + 8), static_cast<float>(curY + 12)), 4.0f, 4.0f), brush.Get());
+
+                    if (textFormat_) {
+                        std::wstring hdr = (collapsed ? L"▸ " : L"▾ ") + grp;
+                        brush->SetColor(ToD2DColor(theme.textSecondary));
+                        renderTarget_->DrawText(hdr.c_str(), static_cast<UINT32>(hdr.size()), textFormat_.Get(),
+                                                D2D1::RectF(static_cast<float>(kSidebarPadding + 18), static_cast<float>(curY), static_cast<float>(sidebarWidth_ - kSidebarPadding), static_cast<float>(curY + 24)),
+                                                brush.Get());
+                    }
+                    curY += 26;
+                }
+                if (!grp.empty() && collapsedGroups_[grp]) continue;
+                if (!(isDragging_ && static_cast<int>(i) == draggingTabIndex_)) {
+                    drawTab(i, 1.0f, static_cast<float>(curY));
+                    if (!grp.empty()) {
+                        brush->SetColor(ToD2DColor(tabs_[i]->GroupColor()));
+                        renderTarget_->FillRoundedRectangle(
+                            D2D1::RoundedRect(D2D1::RectF(static_cast<float>(kSidebarPadding), static_cast<float>(curY + 4), static_cast<float>(kSidebarPadding + 3), static_cast<float>(curY + kTabHeight - 4)), 1.5f, 1.5f),
+                            brush.Get()
+                        );
+                    }
+                }
+                curY += kTabHeight + kTabGap;
             }
             if (isDragging_ && draggingTabIndex_ >= 0 && static_cast<size_t>(draggingTabIndex_) < tabs_.size()) {
                 float ghostTop = static_cast<float>(dragCurrentY_ - kTabHeight / 2);
@@ -1345,10 +1377,20 @@ int BrowserWindow::TabIndexAt(int x, int y) const {
 
     int regularTop = kTabListTop + (pinnedCount > 0 ? 52 : 0);
     if (y < regularTop) return -1;
-    int idx = (y - regularTop) / (kTabHeight + kTabGap);
-    if (idx >= 0 && pinnedCount + static_cast<size_t>(idx) < tabs_.size()) {
-        int top = regularTop + idx * (kTabHeight + kTabGap);
-        if (y <= top + kTabHeight) return static_cast<int>(pinnedCount) + idx;
+    int curY = regularTop;
+    std::wstring lastGrp;
+    for (size_t i = pinnedCount; i < tabs_.size(); ++i) {
+        const auto& grp = tabs_[i]->GroupName();
+        if (!grp.empty() && grp != lastGrp) {
+            curY += 26;
+            lastGrp = grp;
+        }
+        if (!grp.empty()) {
+            auto it = collapsedGroups_.find(grp);
+            if (it != collapsedGroups_.end() && it->second) continue;
+        }
+        if (y >= curY && y <= curY + kTabHeight) return static_cast<int>(i);
+        curY += kTabHeight + kTabGap;
     }
     return -1;
 }
@@ -1360,6 +1402,15 @@ bool BrowserWindow::IsCloseButtonAt(int x, int, size_t) const {
 void BrowserWindow::OnLButtonDown(int pxX, int pxY) {
     int x = PxToDip(pxX);
     int y = PxToDip(pxY);
+    if (sidebarVisible_) {
+        for (const auto& h : groupHeaderHits_) {
+            if (x >= h.rect.left && x <= h.rect.right && y >= h.rect.top && y <= h.rect.bottom) {
+                collapsedGroups_[h.name] = !collapsedGroups_[h.name];
+                InvalidateRect(hwnd_, nullptr, FALSE);
+                return;
+            }
+        }
+    }
     if (sidebarVisible_ && y >= kNavRowTop && y <= kNavRowTop + kNavBtnSize) {
         for (int b = 0; b < 4; ++b) {
             int left = (b < 3)
@@ -1883,6 +1934,10 @@ void BrowserWindow::OnRButtonUp(int pxX, int pxY) {
     AppendMenuW(menu, MF_STRING, 1, L"Reload");
     AppendMenuW(menu, MF_STRING, 2, L"Duplicate");
     AppendMenuW(menu, MF_STRING, 4, tabs_[idx]->IsPinned() ? L"Unpin Tab" : L"Pin Tab");
+    AppendMenuW(menu, MF_STRING, 5, L"New Group");
+    if (!tabs_[idx]->GroupName().empty()) {
+        AppendMenuW(menu, MF_STRING, 6, L"Remove from Group");
+    }
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, 3, L"Close Tab");
 
@@ -1907,6 +1962,17 @@ void BrowserWindow::OnRButtonUp(int pxX, int pxY) {
             if (activeTabIndex_ == static_cast<size_t>(idx)) activeTabIndex_ = 0;
             else if (activeTabIndex_ < static_cast<size_t>(idx)) ++activeTabIndex_;
         }
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    } else if (cmd == 5) {
+        static const COLORREF kPalette[] = {
+            RGB(96, 165, 250), RGB(167, 139, 250), RGB(52, 211, 153), RGB(251, 191, 36), RGB(244, 114, 182)
+        };
+        COLORREF col = kPalette[(nextGroupId_ - 1) % 5];
+        std::wstring gName = L"Group " + std::to_wstring(nextGroupId_++);
+        tabs_[idx]->SetGroup(gName, col);
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    } else if (cmd == 6) {
+        tabs_[idx]->SetGroup(L"", RGB(96, 165, 250));
         InvalidateRect(hwnd_, nullptr, FALSE);
     }
 }

@@ -31,6 +31,9 @@ public:
     void SetTitle(const std::wstring& title) { title_ = title; }
     void SetUrl(const std::wstring& url) { url_ = url; }
     void SetPinned(bool pinned) { isPinned_ = pinned; }
+    const std::wstring& GroupName() const { return groupName_; }
+    COLORREF GroupColor() const { return groupColor_; }
+    void SetGroup(const std::wstring& name, COLORREF color) { groupName_ = name; groupColor_ = color; }
 
     // Lazily initializes WebView2 controller for this tab when first activated.
     void EnsureWebView(
@@ -71,6 +74,8 @@ private:
     uint64_t id_;
     std::wstring title_ = L"New Tab";
     std::wstring url_;
+    std::wstring groupName_;
+    COLORREF groupColor_ = RGB(96, 165, 250);
     bool isLoading_ = false;
     bool isInitializing_ = false;
     bool isVisible_ = false;

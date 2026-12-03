@@ -7,6 +7,7 @@
 #include <dwrite.h>
 #include <memory>
 #include <vector>
+#include <unordered_map>
 #include <cstdint>
 #include "Tab.h"
 #include "Storage.h"
@@ -112,6 +113,11 @@ private:
     BookmarkPopup bookmarkPopup_;
     FindOverlay findOverlay_;
     void ToggleFindOverlay();
+
+    std::unordered_map<std::wstring, bool> collapsedGroups_;
+    int nextGroupId_ = 1;
+    struct GroupHeaderHit { RECT rect; std::wstring name; };
+    std::vector<GroupHeaderHit> groupHeaderHits_;
 
     int panStartX_ = 0;
     int panStartY_ = 0;
