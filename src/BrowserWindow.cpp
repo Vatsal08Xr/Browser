@@ -613,6 +613,13 @@ void BrowserWindow::ApplyTheme() {
     if (hwnd_) InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
+void BrowserWindow::UpdateTheme() {
+    ApplyTheme();
+    DiscardDeviceResources();
+    if (omnibox_) InvalidateRect(omnibox_, nullptr, TRUE);
+    if (hwnd_) InvalidateRect(hwnd_, nullptr, TRUE);
+}
+
 int BrowserWindow::DipToPx(int dip) const {
     UINT dpi = hwnd_ ? GetDpiForWindow(hwnd_) : 96;
     return MulDiv(dip, dpi ? dpi : 96, 96);

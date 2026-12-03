@@ -59,6 +59,7 @@ private:
     void FocusOmnibox();
     void UpdateOmniboxText();
     void ApplyTheme();
+    void UpdateTheme();
     void SaveSession();
     void RestoreStartupTabs();
     void SwitchProfile(const std::wstring& name);
