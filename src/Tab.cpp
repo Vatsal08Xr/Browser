@@ -337,6 +337,16 @@ void Tab::EnsureWebView(
                                         }
                                     } else if (msg.rfind(L"hibernate:", 0) == 0) {
                                         Settings::SetHibernateMinutes(static_cast<int>(wcstol(msg.substr(10).c_str(), nullptr, 10)));
+                                    } else if (msg == L"workspaces:on") {
+                                        Settings::SetWorkspacesEnabled(true);
+                                        Settings::Save();
+                                        SendMessageW(parentHwnd, WM_APP + 10, 0, 0);
+                                        return S_OK;
+                                    } else if (msg == L"workspaces:off") {
+                                        Settings::SetWorkspacesEnabled(false);
+                                        Settings::Save();
+                                        SendMessageW(parentHwnd, WM_APP + 10, 0, 0);
+                                        return S_OK;
                                     }
                                     else if (msg == L"open-default-apps") {
                                         ShellExecuteW(parentHwnd, L"open", L"ms-settings:defaultapps", nullptr, nullptr, SW_SHOWNORMAL);

@@ -40,11 +40,15 @@ void SetWindowState(int x, int y, int w, int h, bool maximized);
 int GetHibernateMinutes();
 void SetHibernateMinutes(int minutes);
 
+bool IsWorkspacesEnabled();
+void SetWorkspacesEnabled(bool enabled);
+
 std::wstring GetProfileDir();
 std::wstring GetActiveProfile();
 std::vector<std::wstring> ListProfiles();
 bool CreateProfile(const std::wstring& name);
 bool SwitchProfile(const std::wstring& name);
+bool DeleteProfile(const std::wstring& name);
 
 struct ShortcutBinding {
     std::wstring action;

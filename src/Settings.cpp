@@ -1,6 +1,7 @@
 #include "Settings.h"
 #include <windows.h>
 #include <shlobj.h>
+#include <shellapi.h>
 #include <fstream>
 #include <sstream>
 
@@ -19,6 +20,7 @@ int g_winW = 1280;
 int g_winH = 820;
 bool g_winMax = false;
 int g_hibernateMinutes = 30;
+bool g_workspacesEnabled = true;
 std::wstring g_activeProfile;
 
 std::string WideToUtf8(const std::wstring& w) {
@@ -104,6 +106,9 @@ void SetWindowState(int x, int y, int w, int h, bool maximized) {
 int GetHibernateMinutes() { return g_hibernateMinutes; }
 void SetHibernateMinutes(int minutes) { g_hibernateMinutes = minutes; }
 
+bool IsWorkspacesEnabled() { return g_workspacesEnabled; }
+void SetWorkspacesEnabled(bool enabled) { g_workspacesEnabled = enabled; }
+
 std::wstring GetActiveProfile() {
     if (g_activeProfile.empty()) {
         std::wstring marker = GetBaseDir() + L"\\active_profile.txt";
@@ -160,6 +165,17 @@ bool SwitchProfile(const std::wstring& name) {
     return true;
 }
 
+bool DeleteProfile(const std::wstring& name) {
+    if (name.empty() || name == L"Default") return false;
+    std::wstring dir = GetProfilesRoot() + L"\\" + name + L"\0";
+    SHFILEOPSTRUCTW op = {};
+    op.wFunc = FO_DELETE;
+    op.pFrom = dir.c_str();
+    op.fFlags = FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT;
+    SHFileOperationW(&op);
+    return true;
+}
+
 namespace {
 std::vector<ShortcutBinding>& GetShortcutsMutable();
 }
@@ -173,6 +189,7 @@ void Load() {
         g_startupMode = StartupMode::NewTab;
         g_startupUrl = L"https://duckduckgo.com";
         g_hibernateMinutes = 30;
+        g_workspacesEnabled = true;
         return;
     }
     std::ostringstream ss;
@@ -225,6 +242,7 @@ void Load() {
     g_winW = readInt("\"winW\"", 1280);
     g_winH = readInt("\"winH\"", 820);
     g_hibernateMinutes = readInt("\"hibernateMinutes\"", 30);
+    g_workspacesEnabled = (json.find("\"workspacesEnabled\": false") == std::string::npos);
 
     for (auto& s : GetShortcutsMutable()) {
         std::string key = "\"shortcut_" + WideToUtf8(s.action) + "\"";
@@ -261,7 +279,8 @@ bool Save() {
          << "  \"winW\": " << g_winW << ",\n"
          << "  \"winH\": " << g_winH << ",\n"
          << "  \"winMax\": " << (g_winMax ? "true" : "false") << ",\n"
-         << "  \"hibernateMinutes\": " << g_hibernateMinutes;
+         << "  \"hibernateMinutes\": " << g_hibernateMinutes << ",\n"
+         << "  \"workspacesEnabled\": " << (g_workspacesEnabled ? "true" : "false");
     for (const auto& s : GetShortcuts()) {
         file << ",\n  \"shortcut_" << WideToUtf8(s.action) << "\": \"" << WideToUtf8(s.keys) << "\"";
     }

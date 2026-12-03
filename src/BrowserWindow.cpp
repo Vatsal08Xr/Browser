@@ -628,10 +628,17 @@ void BrowserWindow::SwitchWorkspace(const std::wstring& name) {
     }
     toastText_ = L"Workspace: " + activeWorkspace_;
     SetTimer(hwnd_, kToastTimerId, 2000, nullptr);
+    ShowWindow(hwnd_, SW_SHOW);
+    SetForegroundWindow(hwnd_);
+    SetFocus(hwnd_);
     InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
 void BrowserWindow::ShowWorkspaceMenu() {
+    if (contextMenu_.IsOpen()) {
+        contextMenu_.Close();
+        return;
+    }
     auto list = Session::ListWorkspaces();
     std::vector<ContextMenuItem> items;
     for (size_t i = 0; i < list.size(); ++i) {
@@ -654,11 +661,15 @@ void BrowserWindow::ShowWorkspaceMenu() {
 }
 
 void BrowserWindow::ShowProfileMenu() {
+    if (contextMenu_.IsOpen()) {
+        contextMenu_.Close();
+        return;
+    }
     auto profiles = Settings::ListProfiles();
     std::wstring active = Settings::GetActiveProfile();
     std::vector<ContextMenuItem> items;
     for (size_t i = 0; i < profiles.size(); ++i) {
-        items.push_back({static_cast<int>(100 + i), profiles[i], profiles[i] == active, false});
+        items.push_back({static_cast<int>(100 + i), profiles[i], profiles[i] == active, false, {}, 0, profiles[i] != L"Default"});
     }
     items.push_back({0, L"", false, true});
     items.push_back({1, L"+ New Profile", false, false});
@@ -669,15 +680,27 @@ void BrowserWindow::ShowProfileMenu() {
     POINT pt = {DipToPx(sidebarWidth_ - kSidebarPadding - 188), DipToPx(bottomY)};
     ClientToScreen(hwnd_, &pt);
     float scale = GetDpiForWindow(hwnd_) / 96.0f;
-    contextMenu_.Show(hwnd_, pt.x, pt.y, scale, Design::IsSystemDarkMode(), std::move(items), [this, profiles](int cmd) {
-        if (cmd == 1) {
-            std::wstring newName = L"Profile " + std::to_wstring(profiles.size() + 1);
-            Settings::CreateProfile(newName);
-            SwitchProfile(newName);
-        } else if (cmd >= 100 && static_cast<size_t>(cmd - 100) < profiles.size()) {
-            SwitchProfile(profiles[static_cast<size_t>(cmd - 100)]);
+    contextMenu_.Show(hwnd_, pt.x, pt.y, scale, Design::IsSystemDarkMode(), std::move(items),
+        [this, profiles](int cmd) {
+            if (cmd == 1) {
+                std::wstring newName = L"Profile " + std::to_wstring(profiles.size() + 1);
+                Settings::CreateProfile(newName);
+                SwitchProfile(newName);
+            } else if (cmd >= 100 && static_cast<size_t>(cmd - 100) < profiles.size()) {
+                SwitchProfile(profiles[static_cast<size_t>(cmd - 100)]);
+            }
+        },
+        nullptr,
+        [this, profiles, active](int cmd) {
+            if (cmd >= 100 && static_cast<size_t>(cmd - 100) < profiles.size()) {
+                std::wstring target = profiles[static_cast<size_t>(cmd - 100)];
+                Settings::DeleteProfile(target);
+                if (target == active) {
+                    SwitchProfile(L"Default");
+                }
+            }
         }
-    });
+    );
 }
 
 void BrowserWindow::InitWebViewEnvironment() {
@@ -1348,7 +1371,7 @@ void BrowserWindow::OnPaint() {
             };
 
             // Workspace switcher pill
-            {
+            if (Settings::IsWorkspacesEnabled()) {
                 D2D1_ROUNDED_RECT wsRect = D2D1::RoundedRect(
                     D2D1::RectF(static_cast<float>(kSidebarPadding), static_cast<float>(kWorkspaceTop), static_cast<float>(sidebarWidth_ - kSidebarPadding), static_cast<float>(kWorkspaceTop + 24)),
                     6.0f, 6.0f
@@ -1611,7 +1634,7 @@ bool BrowserWindow::IsCloseButtonAt(int x, int, size_t) const {
 void BrowserWindow::OnLButtonDown(int pxX, int pxY) {
     int x = PxToDip(pxX);
     int y = PxToDip(pxY);
-    if (sidebarVisible_ && y >= kWorkspaceTop && y <= kWorkspaceTop + 24 && x >= kSidebarPadding && x <= sidebarWidth_ - kSidebarPadding) {
+    if (sidebarVisible_ && Settings::IsWorkspacesEnabled() && y >= kWorkspaceTop && y <= kWorkspaceTop + 24 && x >= kSidebarPadding && x <= sidebarWidth_ - kSidebarPadding) {
         ShowWorkspaceMenu();
         return;
     }
@@ -2162,7 +2185,7 @@ void BrowserWindow::OnRButtonUp(int pxX, int pxY) {
         }
     }
 
-    if (sidebarVisible_ && y >= kWorkspaceTop && y <= kWorkspaceTop + 24 && x >= kSidebarPadding && x <= sidebarWidth_ - kSidebarPadding) {
+    if (sidebarVisible_ && Settings::IsWorkspacesEnabled() && y >= kWorkspaceTop && y <= kWorkspaceTop + 24 && x >= kSidebarPadding && x <= sidebarWidth_ - kSidebarPadding) {
         ShowWorkspaceMenu();
         return;
     }

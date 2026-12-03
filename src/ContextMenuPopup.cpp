@@ -16,7 +16,8 @@ ContextMenuPopup::~ContextMenuPopup() {
 void ContextMenuPopup::Show(HWND parent, int screenX, int screenY, float dpiScale, bool dark,
                             std::vector<ContextMenuItem> items,
                             std::function<void(int id)> onSelect,
-                            std::function<void(COLORREF col)> onSelectColor) {
+                            std::function<void(COLORREF col)> onSelectColor,
+                            std::function<void(int id)> onDelete) {
     Close();
     parent_ = parent;
     dpiScale_ = dpiScale > 0.0f ? dpiScale : 1.0f;
@@ -24,6 +25,7 @@ void ContextMenuPopup::Show(HWND parent, int screenX, int screenY, float dpiScal
     items_ = std::move(items);
     onSelect_ = std::move(onSelect);
     onSelectColor_ = std::move(onSelectColor);
+    onDelete_ = std::move(onDelete);
     hoveredIndex_ = -1;
 
     int totalH = kPadY * 2;
@@ -146,6 +148,12 @@ LRESULT ContextMenuPopup::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) 
                     return 0;
                 }
                 int id = items_[idx].id;
+                if (items_[idx].hasDelete && (px / dpiScale_) >= kMenuWidth - 30.0f) {
+                    auto cbDel = onDelete_;
+                    Close();
+                    if (cbDel) cbDel(id);
+                    return 0;
+                }
                 auto cb = onSelect_;
                 Close();
                 if (cb) cb(id);
@@ -235,7 +243,12 @@ void ContextMenuPopup::Render() {
             brush->SetColor(D2D1::ColorF(dark_ ? 0xFFFFFF : 0x1D1D1F));
             std::wstring lbl = (it.checked ? L"✓  " : L"") + it.label;
             renderTarget_->DrawText(lbl.c_str(), static_cast<UINT32>(lbl.size()), textFormat_.Get(),
-                                    D2D1::RectF(14.0f, cur, w - 12.0f, cur + kItemH), brush.Get());
+                                    D2D1::RectF(14.0f, cur, w - (it.hasDelete ? 32.0f : 12.0f), cur + kItemH), brush.Get());
+            if (it.hasDelete) {
+                brush->SetColor(D2D1::ColorF(0x888888));
+                renderTarget_->DrawText(L"🗑", 2, textFormat_.Get(),
+                                        D2D1::RectF(w - 28.0f, cur, w - 8.0f, cur + kItemH), brush.Get());
+            }
         }
         cur += kItemH;
     }

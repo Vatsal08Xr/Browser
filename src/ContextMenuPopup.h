@@ -15,6 +15,7 @@ struct ContextMenuItem {
     bool separator = false;
     std::vector<COLORREF> colorDots;
     COLORREF selectedColor = 0;
+    bool hasDelete = false;
 };
 
 class ContextMenuPopup {
@@ -25,8 +26,10 @@ public:
     void Show(HWND parent, int screenX, int screenY, float dpiScale, bool dark,
               std::vector<ContextMenuItem> items,
               std::function<void(int id)> onSelect,
-              std::function<void(COLORREF col)> onSelectColor = nullptr);
+              std::function<void(COLORREF col)> onSelectColor = nullptr,
+              std::function<void(int id)> onDelete = nullptr);
     void Close();
+    bool IsOpen() const { return hwnd_ != nullptr && IsWindowVisible(hwnd_); }
 
 private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -43,6 +46,7 @@ private:
     std::vector<ContextMenuItem> items_;
     std::function<void(int)> onSelect_;
     std::function<void(COLORREF)> onSelectColor_;
+    std::function<void(int)> onDelete_;
 
     Microsoft::WRL::ComPtr<ID2D1Factory> d2dFactory_;
     Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> renderTarget_;
