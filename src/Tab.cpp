@@ -136,6 +136,11 @@ void Tab::EnsureWebView(
                         MakeCallback<ICoreWebView2NavigationCompletedEventHandler>(
                             [this, onStateChanged](ICoreWebView2* sender, ICoreWebView2NavigationCompletedEventArgs*) -> HRESULT {
                                 isLoading_ = false;
+                                if (pendingScrollY_ > 0) {
+                                    std::wstring js = L"window.scrollTo(0," + std::to_wstring(pendingScrollY_) + L");";
+                                    pendingScrollY_ = -1;
+                                    sender->ExecuteScript(js.c_str(), nullptr);
+                                }
                                 LPWSTR uri = nullptr;
                                 if (SUCCEEDED(sender->get_Source(&uri)) && uri) {
                                     std::wstring next(uri);
@@ -538,7 +543,20 @@ void Tab::Reload() {
         Navigate(url_);
         return;
     }
-    if (webview_) webview_->Reload();
+    if (!webview_) return;
+    webview_->ExecuteScript(
+        L"Math.round(window.scrollY)",
+        MakeCallback<ICoreWebView2ExecuteScriptCompletedHandler>(
+            [this](HRESULT hr, LPCWSTR res) -> HRESULT {
+                if (SUCCEEDED(hr) && res) {
+                    int y = static_cast<int>(wcstol(res, nullptr, 10));
+                    if (y > 0) pendingScrollY_ = y;
+                }
+                if (webview_) webview_->Reload();
+                return S_OK;
+            }
+        ).Get()
+    );
 }
 
 void Tab::GoBack() {

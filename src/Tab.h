@@ -78,6 +78,7 @@ private:
     bool isPlayingAudio_ = false;
     bool isMuted_ = false;
     bool isHibernated_ = false;
+    int pendingScrollY_ = -1;
     std::chrono::steady_clock::time_point lastActiveTime_ = std::chrono::steady_clock::now();
 
     std::vector<BYTE> faviconPixels_;

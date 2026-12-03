@@ -1747,6 +1747,9 @@ bool BrowserWindow::HandleShortcut(UINT vk, bool ctrl, bool alt) {
             case 'H':
                 CreateTab(L"search://history", true);
                 return true;
+            case VK_OEM_COMMA:
+                CreateTab(L"search://settings", true);
+                return true;
             case 'B':
                 if ((GetKeyState(VK_SHIFT) & 0x8000) != 0) {
                     bookmarksPanelOpen_ = !bookmarksPanelOpen_;
