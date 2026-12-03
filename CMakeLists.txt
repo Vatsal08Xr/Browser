@@ -13,7 +13,7 @@ endif()
 include(FetchContent)
 FetchContent_Declare(
     webview2
-    URL https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2903.40
+    URL https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.4022.49
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
 FetchContent_MakeAvailable(webview2)

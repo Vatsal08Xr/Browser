@@ -20,11 +20,13 @@ Tab::Tab(uint64_t id, const std::wstring& url)
     : id_(id), url_(url) {}
 
 Tab::~Tab() {
+    find_.Reset();
     if (controller_) {
         controller_->Close();
         controller_.Reset();
     }
     webview_.Reset();
+    env_.Reset();
 }
 
 void Tab::EnsureWebView(
@@ -37,6 +39,7 @@ void Tab::EnsureWebView(
 ) {
     if (controller_ || isInitializing_ || !env) return;
     isInitializing_ = true;
+    env_ = env;
 
     env->CreateCoreWebView2Controller(
         parentHwnd,
@@ -582,12 +585,92 @@ void Tab::Find(const std::wstring& query, bool forward) {
     FindWithCount(query, forward, nullptr);
 }
 
+bool Tab::EnsureFind() {
+    if (find_) return true;
+    if (!webview_) return false;
+    ComPtr<ICoreWebView2_28> wv28;
+    if (FAILED(webview_->QueryInterface(IID_ICoreWebView2_28, reinterpret_cast<void**>(wv28.GetAddressOf()))) || !wv28) {
+        return false;
+    }
+    if (FAILED(wv28->get_Find(&find_)) || !find_) {
+        return false;
+    }
+    auto emitCounts = [this]() {
+        if (!find_ || !findCallback_) return;
+        INT32 count = 0, idx = -1;
+        find_->get_MatchCount(&count);
+        find_->get_ActiveMatchIndex(&idx);
+        findCallback_(count > 0 ? (idx > 0 ? idx : 1) : 0, count);
+    };
+    EventRegistrationToken t1, t2;
+    find_->add_MatchCountChanged(
+        MakeCallback<ICoreWebView2FindMatchCountChangedEventHandler>(
+            [emitCounts](ICoreWebView2Find*, IUnknown*) -> HRESULT {
+                emitCounts();
+                return S_OK;
+            }
+        ).Get(), &t1);
+    find_->add_ActiveMatchIndexChanged(
+        MakeCallback<ICoreWebView2FindActiveMatchIndexChangedEventHandler>(
+            [emitCounts](ICoreWebView2Find*, IUnknown*) -> HRESULT {
+                emitCounts();
+                return S_OK;
+            }
+        ).Get(), &t2);
+    return true;
+}
+
 void Tab::FindWithCount(const std::wstring& query, bool forward, std::function<void(int current, int total)> callback) {
+    findCallback_ = callback;
     if (!webview_ || query.empty()) {
         StopFind();
         if (callback) callback(0, 0);
         return;
     }
+
+    if (EnsureFind() && env_) {
+        if (query == lastFindQuery_) {
+            if (forward) find_->FindNext();
+            else find_->FindPrevious();
+            INT32 count = 0, idx = -1;
+            find_->get_MatchCount(&count);
+            find_->get_ActiveMatchIndex(&idx);
+            if (callback) callback(count > 0 ? (idx > 0 ? idx : 1) : 0, count);
+            return;
+        }
+        ComPtr<ICoreWebView2Environment15> env15;
+        ComPtr<ICoreWebView2FindOptions> opts;
+        if (SUCCEEDED(env_->QueryInterface(IID_ICoreWebView2Environment15, reinterpret_cast<void**>(env15.GetAddressOf()))) &&
+            env15 && SUCCEEDED(env15->CreateFindOptions(&opts)) && opts) {
+            lastFindQuery_ = query;
+            opts->put_FindTerm(query.c_str());
+            opts->put_IsCaseSensitive(FALSE);
+            opts->put_ShouldHighlightAllMatches(TRUE);
+            opts->put_ShouldMatchWord(FALSE);
+            opts->put_SuppressDefaultFindDialog(TRUE);
+            find_->Start(opts.Get(),
+                MakeCallback<ICoreWebView2FindStartCompletedHandler>(
+                    [this](HRESULT hr) -> HRESULT {
+                        if (SUCCEEDED(hr) && find_) {
+                            INT32 count = 0, idx = -1;
+                            find_->get_MatchCount(&count);
+                            find_->get_ActiveMatchIndex(&idx);
+                            if (count > 0 && idx <= 0) {
+                                find_->FindNext();
+                                find_->get_ActiveMatchIndex(&idx);
+                            }
+                            if (findCallback_) {
+                                findCallback_(count > 0 ? (idx > 0 ? idx : 1) : 0, count);
+                            }
+                        }
+                        return S_OK;
+                    }
+                ).Get());
+            return;
+        }
+    }
+
+    // Fallback modeled after PageFind.swift: visible-only DOM walk + CSS.highlights + getClientRects()
     std::wstring escaped;
     for (wchar_t c : query) {
         if (c == L'\\' || c == L'\'') escaped += L'\\';
@@ -596,24 +679,32 @@ void Tab::FindWithCount(const std::wstring& query, bool forward, std::function<v
     std::wstring script =
         L"(function(){"
         L"var q='" + escaped + L"';"
-        L"function clr(){document.querySelectorAll('mark.__sf_hl').forEach(function(m){var p=m.parentNode;p.replaceChild(document.createTextNode(m.textContent),m);p.normalize();});window.__sfMarks=[];}"
-        L"if(window.__sfQ!==q){"
-        L"clr();window.__sfQ=q;window.__sfIdx=0;"
-        L"var lq=q.toLowerCase(),w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,null),nodes=[];"
-        L"var n;while((n=w.nextNode())){var pn=n.parentNode;if(!pn||pn.tagName==='SCRIPT'||pn.tagName==='STYLE'||pn.tagName==='TEXTAREA')continue;if(n.nodeValue.toLowerCase().indexOf(lq)!==-1)nodes.push(n);}"
-        L"nodes.forEach(function(tn){var v=tn.nodeValue,lv=v.toLowerCase(),frag=document.createDocumentFragment(),pos=0,idx;"
-        L"while((idx=lv.indexOf(lq,pos))!==-1){if(idx>pos)frag.appendChild(document.createTextNode(v.slice(pos,idx)));"
-        L"var mk=document.createElement('mark');mk.className='__sf_hl';mk.style.cssText='background:rgba(255,213,0,0.35);color:inherit;border-radius:2px;padding:0;';"
-        L"mk.textContent=v.slice(idx,idx+q.length);frag.appendChild(mk);window.__sfMarks.push(mk);pos=idx+q.length;}"
-        L"if(pos<v.length)frag.appendChild(document.createTextNode(v.slice(pos)));tn.parentNode.replaceChild(frag,tn);});"
-        L"}else if(window.__sfMarks&&window.__sfMarks.length>0){"
-        L"var tot=window.__sfMarks.length;"
-        L"window.__sfIdx=(window.__sfIdx+" + std::wstring(forward ? L"1" : L"-1") + L"+tot)%tot;"
+        L"var st=window.__sfState||(window.__sfState={q:'',idx:0,ranges:[],all:null,cur:null});"
+        L"function clr(){if(st.all)st.all.clear();if(st.cur)st.cur.clear();st.ranges=[];}"
+        L"function vis(el){var cur=el;while(cur&&cur.nodeType===1){"
+        L"var tag=cur.localName;if(tag==='script'||tag==='style'||tag==='noscript'||tag==='template'||tag==='head'||tag==='title')return false;"
+        L"if(cur.hidden)return false;"
+        L"var cs=getComputedStyle(cur);if(cs.display==='none'||cs.visibility!=='visible'||cs.opacity==='0'||cs.contentVisibility==='hidden')return false;"
+        L"cur=cur.parentElement;}return true;}"
+        L"if(st.q!==q){"
+        L"clr();st.q=q;st.idx=0;"
+        L"var lq=q.toLowerCase(),w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,null),n;"
+        L"while((n=w.nextNode())){if(!n.nodeValue||!vis(n.parentElement))continue;"
+        L"var lv=n.nodeValue.toLowerCase(),pos=0,idx;"
+        L"while((idx=lv.indexOf(lq,pos))!==-1){try{var r=document.createRange();r.setStart(n,idx);r.setEnd(n,idx+q.length);"
+        L"var rs=r.getClientRects(),ok=false;for(var i=0;i<rs.length;i++){if(rs[i].width>0||rs[i].height>0){ok=true;break;}}"
+        L"if(ok)st.ranges.push(r);}catch(_){}pos=idx+q.length;}}"
+        L"}else if(st.ranges.length>0){"
+        L"st.idx=(st.idx+" + std::wstring(forward ? L"1" : L"-1") + L"+st.ranges.length)%st.ranges.length;"
         L"}"
-        L"var ms=window.__sfMarks||[];if(ms.length===0)return '0/0';"
-        L"ms.forEach(function(m,i){m.style.background=(i===window.__sfIdx)?'#FF9632':'rgba(255,213,0,0.35)';m.style.color=(i===window.__sfIdx)?'#000':'inherit';});"
-        L"ms[window.__sfIdx].scrollIntoView({block:'center',behavior:'smooth'});"
-        L"return (window.__sfIdx+1)+'/'+ms.length;"
+        L"if(st.ranges.length===0)return '0/0';"
+        L"if(window.CSS&&CSS.highlights){"
+        L"if(!st.sheet){st.sheet=new CSSStyleSheet();st.sheet.replaceSync('::highlight(sf-all){background:#ffff00;color:#000}::highlight(sf-cur){background:#ff9632;color:#000}');document.adoptedStyleSheets=[...document.adoptedStyleSheets,st.sheet];st.all=new Highlight();st.cur=new Highlight();st.cur.priority=1;CSS.highlights.set('sf-all',st.all);CSS.highlights.set('sf-cur',st.cur);}"
+        L"st.all.clear();st.cur.clear();st.ranges.forEach(function(r){st.all.add(r);});st.cur.add(st.ranges[st.idx]);"
+        L"}"
+        L"var active=st.ranges[st.idx];var sel=window.getSelection();if(sel){sel.removeAllRanges();sel.addRange(active);}"
+        L"var rc=active.getBoundingClientRect();window.scrollBy({top:rc.top-window.innerHeight/2,left:0,behavior:'smooth'});"
+        L"return (st.idx+1)+'/'+st.ranges.length;"
         L"})()";
     if (!callback) {
         webview_->ExecuteScript(script.c_str(), nullptr);
@@ -633,9 +724,14 @@ void Tab::FindWithCount(const std::wstring& query, bool forward, std::function<v
 }
 
 void Tab::StopFind() {
+    lastFindQuery_.clear();
+    findCallback_ = nullptr;
+    if (find_) {
+        find_->Stop();
+    }
     if (!webview_) return;
     webview_->ExecuteScript(
-        L"(function(){document.querySelectorAll('mark.__sf_hl').forEach(function(m){var p=m.parentNode;p.replaceChild(document.createTextNode(m.textContent),m);p.normalize();});window.__sfQ='';window.__sfMarks=[];window.getSelection().removeAllRanges();})()",
+        L"(function(){var st=window.__sfState;if(st){if(st.all)st.all.clear();if(st.cur)st.cur.clear();st.q='';st.ranges=[];}var s=window.getSelection();if(s)s.removeAllRanges();})()",
         nullptr
     );
 }

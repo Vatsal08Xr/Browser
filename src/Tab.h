@@ -77,6 +77,12 @@ private:
     UINT faviconH_ = 0;
     bool faviconDirty_ = false;
 
+    bool EnsureFind();
+
+    Microsoft::WRL::ComPtr<ICoreWebView2Environment> env_;
     Microsoft::WRL::ComPtr<ICoreWebView2Controller> controller_;
     Microsoft::WRL::ComPtr<ICoreWebView2> webview_;
+    Microsoft::WRL::ComPtr<ICoreWebView2Find> find_;
+    std::wstring lastFindQuery_;
+    std::function<void(int, int)> findCallback_;
 };

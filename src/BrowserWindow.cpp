@@ -466,6 +466,9 @@ void BrowserWindow::CloseTab(size_t index) {
 
 void BrowserWindow::SwitchToTab(size_t index) {
     if (index >= tabs_.size()) return;
+    if (index != activeTabIndex_ && findOverlay_.IsVisible()) {
+        findOverlay_.Hide();
+    }
     for (size_t i = 0; i < tabs_.size(); ++i) {
         tabs_[i]->Show(i == index);
     }
