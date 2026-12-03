@@ -7,6 +7,7 @@
 
 namespace {
 constexpr int kFindEditId = 2001;
+constexpr UINT_PTR kDebounceTimerId = 2002;
 const wchar_t* kFindOverlayClass = L"SearchFindOverlayClass";
 }
 
@@ -154,11 +155,24 @@ LRESULT FindOverlay::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
                 wchar_t buf[256] = {};
                 GetWindowTextW(edit_, buf, 256);
                 hasQuery_ = (buf[0] != L'\0');
+                KillTimer(hwnd_, kDebounceTimerId);
                 if (!hasQuery_) {
                     currentMatch_ = 0;
                     totalMatches_ = 0;
+                    if (onFind_) onFind_(L"", true);
                     InvalidateRect(hwnd_, nullptr, FALSE);
-                } else if (onFind_) {
+                } else {
+                    SetTimer(hwnd_, kDebounceTimerId, 200, nullptr);
+                }
+            }
+            return 0;
+        }
+        case WM_TIMER: {
+            if (wParam == kDebounceTimerId) {
+                KillTimer(hwnd_, kDebounceTimerId);
+                wchar_t buf[256] = {};
+                GetWindowTextW(edit_, buf, 256);
+                if (buf[0] != L'\0' && onFind_) {
                     onFind_(buf, true);
                 }
             }
