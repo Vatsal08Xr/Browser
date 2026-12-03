@@ -27,6 +27,7 @@ add_executable(Search WIN32
     src/Settings.cpp
     src/Storage.cpp
     src/BookmarkPopup.cpp
+    src/ContextMenuPopup.cpp
     src/FindOverlay.cpp
     resources/app.manifest
 )

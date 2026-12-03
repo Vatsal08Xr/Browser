@@ -12,6 +12,7 @@
 #include "Tab.h"
 #include "Storage.h"
 #include "BookmarkPopup.h"
+#include "ContextMenuPopup.h"
 #include "FindOverlay.h"
 
 class BrowserWindow {
@@ -111,6 +112,7 @@ private:
     int autocompleteIndex_ = -1;
 
     BookmarkPopup bookmarkPopup_;
+    ContextMenuPopup contextMenu_;
     FindOverlay findOverlay_;
     void ToggleFindOverlay();
 
@@ -119,6 +121,8 @@ private:
     int nextGroupId_ = 1;
     struct GroupHeaderHit { RECT rect; std::wstring name; COLORREF color; };
     std::vector<GroupHeaderHit> groupHeaderHits_;
+    struct GroupBounds { std::wstring name; COLORREF color; int top; int bottom; };
+    std::vector<GroupBounds> groupBounds_;
     std::wstring dragHoverGroup_;
     HWND groupRenameBox_ = nullptr;
     std::wstring renamingGroupOld_;

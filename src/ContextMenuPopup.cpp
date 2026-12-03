@@ -1,0 +1,209 @@
+#include "ContextMenuPopup.h"
+#include <windowsx.h>
+
+namespace {
+const wchar_t* kCtxMenuClass = L"WinterContextMenuClass";
+constexpr int kMenuWidth = 188;
+constexpr int kItemH = 30;
+constexpr int kSepH = 9;
+constexpr int kPadY = 6;
+}
+
+ContextMenuPopup::~ContextMenuPopup() {
+    Close();
+}
+
+void ContextMenuPopup::Show(HWND parent, int screenX, int screenY, float dpiScale, bool dark,
+                            std::vector<ContextMenuItem> items,
+                            std::function<void(int id)> onSelect) {
+    Close();
+    parent_ = parent;
+    dpiScale_ = dpiScale > 0.0f ? dpiScale : 1.0f;
+    dark_ = dark;
+    items_ = std::move(items);
+    onSelect_ = std::move(onSelect);
+    hoveredIndex_ = -1;
+
+    int totalH = kPadY * 2;
+    for (const auto& it : items_) totalH += it.separator ? kSepH : kItemH;
+
+    int w = static_cast<int>(kMenuWidth * dpiScale_);
+    int h = static_cast<int>(totalH * dpiScale_);
+
+    HMONITOR mon = MonitorFromPoint({screenX, screenY}, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi = { sizeof(mi) };
+    if (GetMonitorInfoW(mon, &mi)) {
+        if (screenX + w > mi.rcWork.right) screenX = mi.rcWork.right - w - 4;
+        if (screenY + h > mi.rcWork.bottom) screenY = screenY - h;
+        if (screenX < mi.rcWork.left) screenX = mi.rcWork.left + 4;
+        if (screenY < mi.rcWork.top) screenY = mi.rcWork.top + 4;
+    }
+
+    static bool reg = false;
+    if (!reg) {
+        WNDCLASSEXW wc = {};
+        wc.cbSize = sizeof(wc);
+        wc.lpfnWndProc = WndProc;
+        wc.hInstance = GetModuleHandleW(nullptr);
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        wc.lpszClassName = kCtxMenuClass;
+        RegisterClassExW(&wc);
+        reg = true;
+    }
+
+    hwnd_ = CreateWindowExW(
+        WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+        kCtxMenuClass, L"",
+        WS_POPUP,
+        screenX, screenY, w, h,
+        parent_, nullptr, GetModuleHandleW(nullptr), this
+    );
+    int r = static_cast<int>(16 * dpiScale_);
+    HRGN rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, r, r);
+    SetWindowRgn(hwnd_, rgn, TRUE);
+
+    ShowWindow(hwnd_, SW_SHOW);
+    SetForegroundWindow(hwnd_);
+    SetFocus(hwnd_);
+    InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void ContextMenuPopup::Close() {
+    if (hwnd_) {
+        HWND h = hwnd_;
+        hwnd_ = nullptr;
+        renderTarget_.Reset();
+        DestroyWindow(h);
+    }
+}
+
+int ContextMenuPopup::ItemAtY(int py) const {
+    float dipY = py / dpiScale_;
+    float cur = static_cast<float>(kPadY);
+    for (size_t i = 0; i < items_.size(); ++i) {
+        float h = static_cast<float>(items_[i].separator ? kSepH : kItemH);
+        if (!items_[i].separator && dipY >= cur && dipY < cur + h) {
+            return static_cast<int>(i);
+        }
+        cur += h;
+    }
+    return -1;
+}
+
+LRESULT CALLBACK ContextMenuPopup::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    ContextMenuPopup* self = nullptr;
+    if (msg == WM_NCCREATE) {
+        auto* cs = reinterpret_cast<CREATESTRUCTW*>(lParam);
+        self = static_cast<ContextMenuPopup*>(cs->lpCreateParams);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+        self->hwnd_ = hwnd;
+    } else {
+        self = reinterpret_cast<ContextMenuPopup*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    }
+    if (self) return self->HandleMessage(msg, wParam, lParam);
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+LRESULT ContextMenuPopup::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
+    switch (msg) {
+        case WM_KILLFOCUS:
+            Close();
+            return 0;
+        case WM_KEYDOWN:
+            if (wParam == VK_ESCAPE) {
+                Close();
+                return 0;
+            }
+            break;
+        case WM_MOUSEMOVE: {
+            int idx = ItemAtY(GET_Y_LPARAM(lParam));
+            if (idx != hoveredIndex_) {
+                hoveredIndex_ = idx;
+                InvalidateRect(hwnd_, nullptr, FALSE);
+            }
+            return 0;
+        }
+        case WM_LBUTTONUP: {
+            int idx = ItemAtY(GET_Y_LPARAM(lParam));
+            if (idx >= 0 && static_cast<size_t>(idx) < items_.size()) {
+                int id = items_[idx].id;
+                auto cb = onSelect_;
+                Close();
+                if (cb) cb(id);
+            } else {
+                Close();
+            }
+            return 0;
+        }
+        case WM_PAINT: {
+            PAINTSTRUCT ps;
+            BeginPaint(hwnd_, &ps);
+            Render();
+            EndPaint(hwnd_, &ps);
+            return 0;
+        }
+        case WM_ERASEBKGND:
+            return 1;
+    }
+    return DefWindowProcW(hwnd_, msg, wParam, lParam);
+}
+
+void ContextMenuPopup::EnsureD2D() {
+    if (!d2dFactory_) D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2dFactory_.GetAddressOf());
+    if (!dwriteFactory_) DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(dwriteFactory_.GetAddressOf()));
+    if (dwriteFactory_ && !textFormat_) {
+        dwriteFactory_->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 13.0f, L"en-us", textFormat_.GetAddressOf());
+        textFormat_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    }
+    if (!renderTarget_ && hwnd_ && d2dFactory_) {
+        RECT rc;
+        GetClientRect(hwnd_, &rc);
+        D2D1_SIZE_U size = D2D1::SizeU(rc.right - rc.left, rc.bottom - rc.top);
+        D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties();
+        props.dpiX = 96.0f * dpiScale_;
+        props.dpiY = 96.0f * dpiScale_;
+        d2dFactory_->CreateHwndRenderTarget(props, D2D1::HwndRenderTargetProperties(hwnd_, size), renderTarget_.GetAddressOf());
+    }
+}
+
+void ContextMenuPopup::Render() {
+    EnsureD2D();
+    if (!renderTarget_) return;
+
+    RECT rc;
+    GetClientRect(hwnd_, &rc);
+    float w = (rc.right - rc.left) / dpiScale_;
+    float h = (rc.bottom - rc.top) / dpiScale_;
+
+    renderTarget_->BeginDraw();
+    renderTarget_->Clear(D2D1::ColorF(dark_ ? 0x1A1A1A : 0xFFFFFF));
+
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
+    renderTarget_->CreateSolidColorBrush(D2D1::ColorF(dark_ ? 0x333333 : 0xE5E5EA), brush.GetAddressOf());
+    renderTarget_->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(0.5f, 0.5f, w - 0.5f, h - 0.5f), 8.0f, 8.0f), brush.Get(), 1.0f);
+
+    float cur = static_cast<float>(kPadY);
+    for (size_t i = 0; i < items_.size(); ++i) {
+        const auto& it = items_[i];
+        if (it.separator) {
+            brush->SetColor(D2D1::ColorF(dark_ ? 0x2C2C2E : 0xE5E5EA));
+            renderTarget_->DrawLine(D2D1::Point2F(10.0f, cur + kSepH * 0.5f), D2D1::Point2F(w - 10.0f, cur + kSepH * 0.5f), brush.Get(), 1.0f);
+            cur += kSepH;
+            continue;
+        }
+        if (static_cast<int>(i) == hoveredIndex_) {
+            brush->SetColor(D2D1::ColorF(dark_ ? 0x2A2A2E : 0xE5E5EA));
+            renderTarget_->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(6.0f, cur + 1.0f, w - 6.0f, cur + kItemH - 1.0f), 6.0f, 6.0f), brush.Get());
+        }
+        if (textFormat_) {
+            brush->SetColor(D2D1::ColorF(dark_ ? 0xFFFFFF : 0x1D1D1F));
+            std::wstring lbl = (it.checked ? L"✓  " : L"") + it.label;
+            renderTarget_->DrawText(lbl.c_str(), static_cast<UINT32>(lbl.size()), textFormat_.Get(),
+                                    D2D1::RectF(14.0f, cur, w - 12.0f, cur + kItemH), brush.Get());
+        }
+        cur += kItemH;
+    }
+
+    HRESULT hr = renderTarget_->EndDraw();
+    if (hr == D2DERR_RECREATE_TARGET) renderTarget_.Reset();
+}
