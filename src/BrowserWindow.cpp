@@ -24,12 +24,18 @@ constexpr UINT_PTR kHibernateTimerId = 3;
 constexpr UINT_PTR kGroupAnimTimerId = 4;
 
 void ApplyDarkMenuTheme(HMENU menu) {
-    static HBRUSH darkMenuBrush = CreateSolidBrush(RGB(26, 26, 26));
+    static HBRUSH darkBrush = CreateSolidBrush(RGB(26, 26, 26));
+    static HBRUSH lightBrush = CreateSolidBrush(RGB(255, 255, 255));
     MENUINFO mi = {};
     mi.cbSize = sizeof(mi);
     mi.fMask = MIM_BACKGROUND | MIM_APPLYTOSUBMENUS;
-    mi.hbrBack = darkMenuBrush;
+    mi.hbrBack = Design::IsSystemDarkMode() ? darkBrush : lightBrush;
     SetMenuInfo(menu, &mi);
+}
+
+void AppendThemedMenuItem(HMENU menu, UINT_PTR id, const wchar_t* text, bool checked = false) {
+    UINT flags = MF_OWNERDRAW | (checked ? MF_CHECKED : 0);
+    AppendMenuW(menu, flags, id, text);
 }
 
 HHOOK g_gestureHook = nullptr;
@@ -336,6 +342,48 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_APP + 10:
             UpdateTheme();
             return 0;
+        case WM_MEASUREITEM: {
+            auto* mis = reinterpret_cast<MEASUREITEMSTRUCT*>(lParam);
+            if (mis && mis->CtlType == ODT_MENU) {
+                mis->itemWidth = DipToPx(150);
+                mis->itemHeight = DipToPx(28);
+                return TRUE;
+            }
+            break;
+        }
+        case WM_DRAWITEM: {
+            auto* dis = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
+            if (dis && dis->CtlType == ODT_MENU) {
+                bool dark = Design::IsSystemDarkMode();
+                bool selected = (dis->itemState & ODS_SELECTED) != 0;
+                bool checked = (dis->itemState & ODS_CHECKED) != 0;
+                COLORREF bg = selected
+                    ? (dark ? RGB(48, 48, 52) : RGB(229, 229, 234))
+                    : (dark ? RGB(26, 26, 26) : RGB(255, 255, 255));
+                COLORREF fg = dark ? RGB(255, 255, 255) : RGB(0, 0, 0);
+                HBRUSH br = CreateSolidBrush(bg);
+                FillRect(dis->hDC, &dis->rcItem, br);
+                DeleteObject(br);
+                SetBkMode(dis->hDC, TRANSPARENT);
+                SetTextColor(dis->hDC, fg);
+                HFONT oldF = uiFont_ ? reinterpret_cast<HFONT>(SelectObject(dis->hDC, uiFont_)) : nullptr;
+                const wchar_t* txt = reinterpret_cast<const wchar_t*>(dis->itemData);
+                if (txt) {
+                    RECT tr = dis->rcItem;
+                    tr.left += DipToPx(12);
+                    if (checked) {
+                        RECT cr = dis->rcItem;
+                        cr.left += DipToPx(4);
+                        DrawTextW(dis->hDC, L"✓", 1, &cr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+                        tr.left += DipToPx(10);
+                    }
+                    DrawTextW(dis->hDC, txt, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+                }
+                if (oldF) SelectObject(dis->hDC, oldF);
+                return TRUE;
+            }
+            break;
+        }
         case WM_MOUSEWHEEL: {
             int delta = GET_WHEEL_DELTA_WPARAM(wParam);
             ULONGLONG now = GetTickCount64();
@@ -554,11 +602,10 @@ void BrowserWindow::ShowProfileMenu() {
     auto profiles = Settings::ListProfiles();
     std::wstring active = Settings::GetActiveProfile();
     for (size_t i = 0; i < profiles.size(); ++i) {
-        UINT flags = MF_STRING | (profiles[i] == active ? MF_CHECKED : 0);
-        AppendMenuW(menu, flags, static_cast<UINT_PTR>(100 + i), profiles[i].c_str());
+        AppendThemedMenuItem(menu, static_cast<UINT_PTR>(100 + i), profiles[i].c_str(), profiles[i] == active);
     }
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, 1, L"+ New Profile");
+    AppendThemedMenuItem(menu, 1, L"+ New Profile");
 
     RECT rc;
     GetClientRect(hwnd_, &rc);
@@ -2027,7 +2074,7 @@ void BrowserWindow::OnRButtonUp(int pxX, int pxY) {
             if (x >= h.rect.left && x <= h.rect.right && y >= h.rect.top && y <= h.rect.bottom) {
                 HMENU gmenu = CreatePopupMenu();
                 ApplyDarkMenuTheme(gmenu);
-                AppendMenuW(gmenu, MF_STRING, 1, L"Rename Group");
+                AppendThemedMenuItem(gmenu, 1, L"Rename Group");
                 POINT gpt = {x, y};
                 ClientToScreen(hwnd_, &gpt);
                 int gcmd = TrackPopupMenu(gmenu, TPM_RETURNCMD | TPM_RIGHTBUTTON, gpt.x, gpt.y, 0, hwnd_, nullptr);
@@ -2050,15 +2097,15 @@ void BrowserWindow::OnRButtonUp(int pxX, int pxY) {
 
     HMENU menu = CreatePopupMenu();
     ApplyDarkMenuTheme(menu);
-    AppendMenuW(menu, MF_STRING, 1, L"Reload");
-    AppendMenuW(menu, MF_STRING, 2, L"Duplicate");
-    AppendMenuW(menu, MF_STRING, 4, tabs_[idx]->IsPinned() ? L"Unpin Tab" : L"Pin Tab");
-    AppendMenuW(menu, MF_STRING, 5, L"New Group");
+    AppendThemedMenuItem(menu, 1, L"Reload");
+    AppendThemedMenuItem(menu, 2, L"Duplicate");
+    AppendThemedMenuItem(menu, 4, tabs_[idx]->IsPinned() ? L"Unpin Tab" : L"Pin Tab");
+    AppendThemedMenuItem(menu, 5, L"New Group");
     if (!tabs_[idx]->GroupName().empty()) {
-        AppendMenuW(menu, MF_STRING, 6, L"Remove from Group");
+        AppendThemedMenuItem(menu, 6, L"Remove from Group");
     }
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, 3, L"Close Tab");
+    AppendThemedMenuItem(menu, 3, L"Close Tab");
 
     POINT pt = {x, y};
     ClientToScreen(hwnd_, &pt);
