@@ -293,8 +293,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             break;
         }
         case WM_SETTINGCHANGE:
-            ApplyTheme();
-            InvalidateRect(hwnd_, nullptr, TRUE);
+            UpdateTheme();
             return 0;
         case WM_DPICHANGED: {
             UINT newDpi = HIWORD(wParam);
@@ -616,8 +615,13 @@ void BrowserWindow::ApplyTheme() {
 void BrowserWindow::UpdateTheme() {
     ApplyTheme();
     DiscardDeviceResources();
-    if (omnibox_) InvalidateRect(omnibox_, nullptr, TRUE);
-    if (hwnd_) InvalidateRect(hwnd_, nullptr, TRUE);
+    if (omnibox_) {
+        InvalidateRect(omnibox_, nullptr, TRUE);
+        UpdateWindow(omnibox_);
+    }
+    if (hwnd_) {
+        RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+    }
 }
 
 int BrowserWindow::DipToPx(int dip) const {
