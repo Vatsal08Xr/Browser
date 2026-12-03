@@ -113,6 +113,11 @@ private:
     FindOverlay findOverlay_;
     void ToggleFindOverlay();
 
+    int panStartX_ = 0;
+    int panStartY_ = 0;
+    bool panTriggered_ = false;
+    ULONGLONG lastGestureTick_ = 0;
+
     std::wstring currentUrl_;
     std::wstring toastText_;
     std::wstring dlFilename_;

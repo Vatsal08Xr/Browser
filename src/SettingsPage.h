@@ -26,7 +26,7 @@ inline std::wstring GetHtml(bool dark) {
     const wchar_t* stCont = (sm == Settings::StartupMode::ContinueSession) ? L"checked" : L"";
     const wchar_t* stUrl  = (sm == Settings::StartupMode::SpecificUrl) ? L"checked" : L"";
 
-    std::wstring html = L"<!DOCTYPE html><html><head><meta charset='utf-8'><title>Winter Settings</title><style>"
+    std::wstring html = L"<!DOCTYPE html><html><head><meta charset='utf-8'><title>Settings</title><style>"
         L"*{box-sizing:border-box;margin:0;padding:0}"
         L"body{background:"; html += bgMain; html += L";color:"; html += fg;
         html += L";font-family:'Segoe UI Variable','Inter',sans-serif;font-weight:400;font-size:14px;height:100vh;display:flex;overflow:hidden;}"
