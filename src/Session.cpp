@@ -94,8 +94,18 @@ std::wstring GetSessionFilePath() {
     return Settings::GetProfileDir() + L"\\session.json";
 }
 
+bool SaveToPath(const std::wstring& path, const State& state);
+bool LoadFromPath(const std::wstring& path, State& outState);
+
 bool Save(const State& state) {
-    std::wstring path = GetSessionFilePath();
+    return SaveToPath(GetSessionFilePath(), state);
+}
+
+bool SaveWorkspace(const std::wstring& name, const State& state) {
+    return SaveToPath(Settings::GetProfileDir() + L"\\workspace_" + name + L".json", state);
+}
+
+bool SaveToPath(const std::wstring& path, const State& state) {
     std::string utf8Path = WideToUtf8(path);
     std::ofstream file(utf8Path, std::ios::binary | std::ios::trunc);
     if (!file.is_open()) return false;
@@ -113,8 +123,34 @@ bool Save(const State& state) {
 }
 
 bool Load(State& outState) {
+    return LoadFromPath(GetSessionFilePath(), outState);
+}
+
+bool LoadWorkspace(const std::wstring& name, State& outState) {
+    return LoadFromPath(Settings::GetProfileDir() + L"\\workspace_" + name + L".json", outState);
+}
+
+std::vector<std::wstring> ListWorkspaces() {
+    std::vector<std::wstring> res;
+    res.push_back(L"Personal");
+    std::wstring pat = Settings::GetProfileDir() + L"\\workspace_*.json";
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pat.c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            std::wstring fn = fd.cFileName;
+            if (fn.size() > 15 && fn.rfind(L"workspace_", 0) == 0) {
+                std::wstring nm = fn.substr(10, fn.size() - 15);
+                if (nm != L"Personal") res.push_back(nm);
+            }
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    return res;
+}
+
+bool LoadFromPath(const std::wstring& path, State& outState) {
     outState = State{};
-    std::wstring path = GetSessionFilePath();
     std::ifstream file(WideToUtf8(path), std::ios::binary);
     if (!file.is_open()) return false;
 

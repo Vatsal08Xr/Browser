@@ -60,7 +60,8 @@ constexpr int kOmniboxTop = kNavRowTop + kNavBtnSize + 8;
 constexpr int kOmniboxHeight = 34;
 constexpr int kTabHeight = 34;
 constexpr int kTabGap = 4;
-constexpr int kTabListTop = kOmniboxTop + kOmniboxHeight + 12;
+constexpr int kWorkspaceTop = kOmniboxTop + kOmniboxHeight + 6;
+constexpr int kTabListTop = kWorkspaceTop + 30;
 constexpr float kCornerRadius = 6.0f;
 
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
@@ -594,7 +595,62 @@ void BrowserWindow::SwitchProfile(const std::wstring& name) {
 
     toastText_ = L"Profile: " + Settings::GetActiveProfile();
     SetTimer(hwnd_, kToastTimerId, 2000, nullptr);
+    ShowWindow(hwnd_, SW_SHOW);
+    SetForegroundWindow(hwnd_);
+    SetFocus(hwnd_);
     InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void BrowserWindow::SwitchWorkspace(const std::wstring& name) {
+    if (name == activeWorkspace_) return;
+    Session::State curState;
+    curState.activeIndex = activeTabIndex_;
+    for (const auto& t : tabs_) {
+        curState.tabs.push_back({t->Url(), t->Title(), t->IsPinned()});
+    }
+    Session::SaveWorkspace(activeWorkspace_, curState);
+
+    tabs_.clear();
+    activeTabIndex_ = 0;
+    activeWorkspace_ = name;
+
+    Session::State nextState;
+    if (Session::LoadWorkspace(name, nextState) && !nextState.tabs.empty()) {
+        for (const auto& st : nextState.tabs) {
+            auto tab = std::make_unique<Tab>(nextTabId_++, st.url);
+            if (!st.title.empty()) tab->SetTitle(st.title);
+            tab->SetPinned(st.pinned);
+            tabs_.push_back(std::move(tab));
+        }
+        SwitchToTab(nextState.activeIndex < tabs_.size() ? nextState.activeIndex : 0);
+    } else {
+        CreateTab(L"about:blank", true);
+    }
+    toastText_ = L"Workspace: " + activeWorkspace_;
+    SetTimer(hwnd_, kToastTimerId, 2000, nullptr);
+    InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void BrowserWindow::ShowWorkspaceMenu() {
+    auto list = Session::ListWorkspaces();
+    std::vector<ContextMenuItem> items;
+    for (size_t i = 0; i < list.size(); ++i) {
+        items.push_back({static_cast<int>(100 + i), list[i], list[i] == activeWorkspace_, false});
+    }
+    items.push_back({0, L"", false, true});
+    items.push_back({1, L"+ New Workspace", false, false});
+
+    POINT pt = {DipToPx(kSidebarPadding), DipToPx(kWorkspaceTop + 26)};
+    ClientToScreen(hwnd_, &pt);
+    float scale = GetDpiForWindow(hwnd_) / 96.0f;
+    contextMenu_.Show(hwnd_, pt.x, pt.y, scale, Design::IsSystemDarkMode(), std::move(items), [this, list](int cmd) {
+        if (cmd == 1) {
+            std::wstring nm = L"Workspace " + std::to_wstring(list.size() + 1);
+            SwitchWorkspace(nm);
+        } else if (cmd >= 100 && static_cast<size_t>(cmd - 100) < list.size()) {
+            SwitchWorkspace(list[static_cast<size_t>(cmd - 100)]);
+        }
+    });
 }
 
 void BrowserWindow::ShowProfileMenu() {
@@ -1291,6 +1347,22 @@ void BrowserWindow::OnPaint() {
                 }
             };
 
+            // Workspace switcher pill
+            {
+                D2D1_ROUNDED_RECT wsRect = D2D1::RoundedRect(
+                    D2D1::RectF(static_cast<float>(kSidebarPadding), static_cast<float>(kWorkspaceTop), static_cast<float>(sidebarWidth_ - kSidebarPadding), static_cast<float>(kWorkspaceTop + 24)),
+                    6.0f, 6.0f
+                );
+                brush->SetColor(ToD2DColor(theme.surfaceBg));
+                renderTarget_->FillRoundedRectangle(wsRect, brush.Get());
+                if (textFormat_) {
+                    std::wstring wsLbl = activeWorkspace_ + L" ▾";
+                    brush->SetColor(ToD2DColor(theme.textSecondary));
+                    renderTarget_->DrawText(wsLbl.c_str(), static_cast<UINT32>(wsLbl.size()), textFormat_.Get(),
+                                            D2D1::RectF(wsRect.rect.left + 10.0f, wsRect.rect.top, wsRect.rect.right - 10.0f, wsRect.rect.bottom), brush.Get());
+                }
+            }
+
             groupHeaderHits_.clear();
             groupBounds_.clear();
             int curY = kTabListTop + (pinnedCount > 0 ? 52 : 0);
@@ -1539,6 +1611,10 @@ bool BrowserWindow::IsCloseButtonAt(int x, int, size_t) const {
 void BrowserWindow::OnLButtonDown(int pxX, int pxY) {
     int x = PxToDip(pxX);
     int y = PxToDip(pxY);
+    if (sidebarVisible_ && y >= kWorkspaceTop && y <= kWorkspaceTop + 24 && x >= kSidebarPadding && x <= sidebarWidth_ - kSidebarPadding) {
+        ShowWorkspaceMenu();
+        return;
+    }
     if (sidebarVisible_) {
         for (const auto& h : groupHeaderHits_) {
             if (x >= h.rect.left && x <= h.rect.right && y >= h.rect.top && y <= h.rect.bottom) {
@@ -2086,41 +2162,49 @@ void BrowserWindow::OnRButtonUp(int pxX, int pxY) {
         }
     }
 
+    if (sidebarVisible_ && y >= kWorkspaceTop && y <= kWorkspaceTop + 24 && x >= kSidebarPadding && x <= sidebarWidth_ - kSidebarPadding) {
+        ShowWorkspaceMenu();
+        return;
+    }
     if (sidebarVisible_) {
         for (const auto& h : groupHeaderHits_) {
             if (x >= h.rect.left && x <= h.rect.right && y >= h.rect.top && y <= h.rect.bottom) {
                 POINT gpt = {pxX, pxY};
                 ClientToScreen(hwnd_, &gpt);
                 float scale = GetDpiForWindow(hwnd_) / 96.0f;
-                std::vector<ContextMenuItem> gitems = {
-                    {1, L"Rename Group", false, false},
-                    {0, L"", false, true},
-                    {10, L"Blue", h.color == RGB(96, 165, 250), false},
-                    {11, L"Red", h.color == RGB(248, 113, 113), false},
-                    {12, L"Green", h.color == RGB(52, 211, 153), false},
-                    {13, L"Yellow", h.color == RGB(251, 191, 36), false},
-                    {14, L"Purple", h.color == RGB(167, 139, 250), false}
+                static const std::vector<COLORREF> kGroupPalette = {
+                    RGB(248, 113, 113), // Red
+                    RGB(251, 146, 60),  // Orange
+                    RGB(251, 191, 36),  // Yellow
+                    RGB(52, 211, 153),  // Green
+                    RGB(96, 165, 250),  // Blue
+                    RGB(167, 139, 250), // Purple
+                    RGB(156, 163, 175)  // Grey
                 };
-                contextMenu_.Show(hwnd_, gpt.x, gpt.y, scale, Design::IsSystemDarkMode(), std::move(gitems), [this, h](int gcmd) {
-                    if (gcmd == 1 && groupRenameBox_) {
-                        renamingGroupOld_ = h.name;
-                        SetWindowTextW(groupRenameBox_, h.name.c_str());
-                        MoveWindow(groupRenameBox_, DipToPx(h.rect.left + 24), DipToPx(h.rect.top + 3), DipToPx(h.rect.right - h.rect.left - 32), DipToPx(18), TRUE);
-                        ShowWindow(groupRenameBox_, SW_SHOW);
-                        SetFocus(groupRenameBox_);
-                        SendMessageW(groupRenameBox_, EM_SETSEL, 0, -1);
-                        InvalidateRect(hwnd_, nullptr, FALSE);
-                    } else if (gcmd >= 10 && gcmd <= 14) {
-                        static const COLORREF kColors[] = {
-                            RGB(96, 165, 250), RGB(248, 113, 113), RGB(52, 211, 153), RGB(251, 191, 36), RGB(167, 139, 250)
-                        };
-                        COLORREF col = kColors[gcmd - 10];
+                std::vector<ContextMenuItem> gitems = {
+                    {1, L"Rename Group", false, false, {}, 0},
+                    {0, L"", false, true, {}, 0},
+                    {2, L"", false, false, kGroupPalette, h.color}
+                };
+                contextMenu_.Show(hwnd_, gpt.x, gpt.y, scale, Design::IsSystemDarkMode(), std::move(gitems),
+                    [this, h](int gcmd) {
+                        if (gcmd == 1 && groupRenameBox_) {
+                            renamingGroupOld_ = h.name;
+                            SetWindowTextW(groupRenameBox_, h.name.c_str());
+                            MoveWindow(groupRenameBox_, DipToPx(h.rect.left + 24), DipToPx(h.rect.top + 3), DipToPx(h.rect.right - h.rect.left - 32), DipToPx(18), TRUE);
+                            ShowWindow(groupRenameBox_, SW_SHOW);
+                            SetFocus(groupRenameBox_);
+                            SendMessageW(groupRenameBox_, EM_SETSEL, 0, -1);
+                            InvalidateRect(hwnd_, nullptr, FALSE);
+                        }
+                    },
+                    [this, h](COLORREF col) {
                         for (auto& t : tabs_) {
                             if (t->GroupName() == h.name) t->SetGroup(h.name, col);
                         }
                         InvalidateRect(hwnd_, nullptr, FALSE);
                     }
-                });
+                );
                 return;
             }
         }

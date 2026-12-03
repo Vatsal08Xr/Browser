@@ -15,13 +15,15 @@ ContextMenuPopup::~ContextMenuPopup() {
 
 void ContextMenuPopup::Show(HWND parent, int screenX, int screenY, float dpiScale, bool dark,
                             std::vector<ContextMenuItem> items,
-                            std::function<void(int id)> onSelect) {
+                            std::function<void(int id)> onSelect,
+                            std::function<void(COLORREF col)> onSelectColor) {
     Close();
     parent_ = parent;
     dpiScale_ = dpiScale > 0.0f ? dpiScale : 1.0f;
     dark_ = dark;
     items_ = std::move(items);
     onSelect_ = std::move(onSelect);
+    onSelectColor_ = std::move(onSelectColor);
     hoveredIndex_ = -1;
 
     int totalH = kPadY * 2;
@@ -124,8 +126,25 @@ LRESULT ContextMenuPopup::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) 
             return 0;
         }
         case WM_LBUTTONUP: {
-            int idx = ItemAtY(GET_Y_LPARAM(lParam));
+            int px = GET_X_LPARAM(lParam);
+            int py = GET_Y_LPARAM(lParam);
+            int idx = ItemAtY(py);
             if (idx >= 0 && static_cast<size_t>(idx) < items_.size()) {
+                if (!items_[idx].colorDots.empty()) {
+                    float dipX = px / dpiScale_;
+                    float startX = 14.0f;
+                    for (size_t c = 0; c < items_[idx].colorDots.size(); ++c) {
+                        float cx = startX + c * 20.0f + 6.0f;
+                        if (dipX >= cx - 8.0f && dipX <= cx + 8.0f) {
+                            COLORREF col = items_[idx].colorDots[c];
+                            auto cbCol = onSelectColor_;
+                            Close();
+                            if (cbCol) cbCol(col);
+                            return 0;
+                        }
+                    }
+                    return 0;
+                }
                 int id = items_[idx].id;
                 auto cb = onSelect_;
                 Close();
@@ -189,6 +208,23 @@ void ContextMenuPopup::Render() {
             brush->SetColor(D2D1::ColorF(dark_ ? 0x2C2C2E : 0xE5E5EA));
             renderTarget_->DrawLine(D2D1::Point2F(10.0f, cur + kSepH * 0.5f), D2D1::Point2F(w - 10.0f, cur + kSepH * 0.5f), brush.Get(), 1.0f);
             cur += kSepH;
+            continue;
+        }
+        if (!it.colorDots.empty()) {
+            float startX = 14.0f;
+            float cy = cur + kItemH * 0.5f;
+            for (size_t c = 0; c < it.colorDots.size(); ++c) {
+                COLORREF cr = it.colorDots[c];
+                float cx = startX + c * 20.0f + 6.0f;
+                D2D1_COLOR_F dc = D2D1::ColorF(GetRValue(cr) / 255.0f, GetGValue(cr) / 255.0f, GetBValue(cr) / 255.0f, 1.0f);
+                brush->SetColor(dc);
+                renderTarget_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), 6.0f, 6.0f), brush.Get());
+                if (cr == it.selectedColor) {
+                    brush->SetColor(D2D1::ColorF(dark_ ? 0xFFFFFF : 0x000000));
+                    renderTarget_->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), 7.5f, 7.5f), brush.Get(), 1.2f);
+                }
+            }
+            cur += kItemH;
             continue;
         }
         if (static_cast<int>(i) == hoveredIndex_) {

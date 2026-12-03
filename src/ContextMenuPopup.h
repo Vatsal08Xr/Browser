@@ -13,6 +13,8 @@ struct ContextMenuItem {
     std::wstring label;
     bool checked = false;
     bool separator = false;
+    std::vector<COLORREF> colorDots;
+    COLORREF selectedColor = 0;
 };
 
 class ContextMenuPopup {
@@ -22,7 +24,8 @@ public:
 
     void Show(HWND parent, int screenX, int screenY, float dpiScale, bool dark,
               std::vector<ContextMenuItem> items,
-              std::function<void(int id)> onSelect);
+              std::function<void(int id)> onSelect,
+              std::function<void(COLORREF col)> onSelectColor = nullptr);
     void Close();
 
 private:
@@ -39,6 +42,7 @@ private:
     int hoveredIndex_ = -1;
     std::vector<ContextMenuItem> items_;
     std::function<void(int)> onSelect_;
+    std::function<void(COLORREF)> onSelectColor_;
 
     Microsoft::WRL::ComPtr<ID2D1Factory> d2dFactory_;
     Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> renderTarget_;

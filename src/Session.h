@@ -19,5 +19,8 @@ struct State {
 std::wstring GetSessionFilePath();
 bool Save(const State& state);
 bool Load(State& outState);
+bool SaveWorkspace(const std::wstring& name, const State& state);
+bool LoadWorkspace(const std::wstring& name, State& outState);
+std::vector<std::wstring> ListWorkspaces();
 
 } // namespace Session

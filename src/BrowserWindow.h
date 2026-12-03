@@ -66,6 +66,8 @@ private:
     void RestoreStartupTabs();
     void SwitchProfile(const std::wstring& name);
     void ShowProfileMenu();
+    void SwitchWorkspace(const std::wstring& name);
+    void ShowWorkspaceMenu();
 
     RECT GetWebViewBounds() const;
     int TabIndexAt(int x, int y) const;
@@ -116,6 +118,7 @@ private:
     FindOverlay findOverlay_;
     void ToggleFindOverlay();
 
+    std::wstring activeWorkspace_ = L"Personal";
     std::unordered_map<std::wstring, bool> collapsedGroups_;
     std::unordered_map<std::wstring, float> groupAnimProgress_;
     int nextGroupId_ = 1;
