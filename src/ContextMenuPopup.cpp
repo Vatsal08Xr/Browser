@@ -17,7 +17,8 @@ void ContextMenuPopup::Show(HWND parent, int screenX, int screenY, float dpiScal
                             std::vector<ContextMenuItem> items,
                             std::function<void(int id)> onSelect,
                             std::function<void(COLORREF col)> onSelectColor,
-                            std::function<void(int id)> onDelete) {
+                            std::function<void(int id)> onDelete,
+                            std::function<void(int id, int sx, int sy)> onRightClick) {
     Close();
     parent_ = parent;
     dpiScale_ = dpiScale > 0.0f ? dpiScale : 1.0f;
@@ -26,6 +27,7 @@ void ContextMenuPopup::Show(HWND parent, int screenX, int screenY, float dpiScal
     onSelect_ = std::move(onSelect);
     onSelectColor_ = std::move(onSelectColor);
     onDelete_ = std::move(onDelete);
+    onRightClick_ = std::move(onRightClick);
     hoveredIndex_ = -1;
 
     int totalH = kPadY * 2;
@@ -74,6 +76,7 @@ void ContextMenuPopup::Show(HWND parent, int screenX, int screenY, float dpiScal
 
 void ContextMenuPopup::Close() {
     if (hwnd_) {
+        lastCloseTick_ = GetTickCount();
         HWND h = hwnd_;
         hwnd_ = nullptr;
         renderTarget_.Reset();
@@ -124,6 +127,18 @@ LRESULT ContextMenuPopup::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) 
             if (idx != hoveredIndex_) {
                 hoveredIndex_ = idx;
                 InvalidateRect(hwnd_, nullptr, FALSE);
+            }
+            return 0;
+        }
+        case WM_RBUTTONUP: {
+            int idx = ItemAtY(GET_Y_LPARAM(lParam));
+            if (idx >= 0 && static_cast<size_t>(idx) < items_.size() && onRightClick_) {
+                int id = items_[idx].id;
+                POINT pt = {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+                ClientToScreen(hwnd_, &pt);
+                auto cbR = onRightClick_;
+                Close();
+                cbR(id, pt.x, pt.y);
             }
             return 0;
         }

@@ -129,6 +129,7 @@ private:
     std::wstring dragHoverGroup_;
     HWND groupRenameBox_ = nullptr;
     std::wstring renamingGroupOld_;
+    std::wstring renamingProfileOld_;
 
     int panStartX_ = 0;
     int panStartY_ = 0;

@@ -61,7 +61,9 @@ constexpr int kOmniboxHeight = 34;
 constexpr int kTabHeight = 34;
 constexpr int kTabGap = 4;
 constexpr int kWorkspaceTop = kOmniboxTop + kOmniboxHeight + 6;
-constexpr int kTabListTop = kWorkspaceTop + 30;
+inline int GetTabListTop() {
+    return Settings::IsWorkspacesEnabled() ? (kWorkspaceTop + 30) : (kOmniboxTop + kOmniboxHeight + 12);
+}
 constexpr float kCornerRadius = 6.0f;
 
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
@@ -292,7 +294,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
                     }
                 }
                 if (!animating) KillTimer(hwnd_, kHoverTimerId);
-                RECT listArea = {0, kTabListTop, sidebarWidth_, kTabListTop + static_cast<int>(tabs_.size()) * (kTabHeight + kTabGap) + 60};
+                RECT listArea = {0, GetTabListTop(), sidebarWidth_, GetTabListTop() + static_cast<int>(tabs_.size()) * (kTabHeight + kTabGap) + 60};
                 InvalidateRect(hwnd_, &listArea, FALSE);
             } else if (wParam == kHibernateTimerId) {
                 int mins = Settings::GetHibernateMinutes();
@@ -495,7 +497,7 @@ void BrowserWindow::OnCreate() {
     findBox_ = CreateWindowExW(
         0, L"EDIT", L"",
         WS_CHILD | ES_AUTOHSCROLL,
-        DipToPx(kSidebarPadding + 8), DipToPx(kTabListTop),
+        DipToPx(kSidebarPadding + 8), DipToPx(GetTabListTop()),
         DipToPx(sidebarWidth_ - 2 * kSidebarPadding - 72), DipToPx(26),
         hwnd_, reinterpret_cast<HMENU>(kFindBoxId), nullptr, nullptr
     );
@@ -505,7 +507,7 @@ void BrowserWindow::OnCreate() {
     cmdBox_ = CreateWindowExW(
         0, L"EDIT", L"",
         WS_CHILD | ES_AUTOHSCROLL,
-        DipToPx(kSidebarPadding + 8), DipToPx(kTabListTop + 4),
+        DipToPx(kSidebarPadding + 8), DipToPx(GetTabListTop() + 4),
         DipToPx(sidebarWidth_ - 2 * kSidebarPadding - 16), DipToPx(26),
         hwnd_, reinterpret_cast<HMENU>(kCmdBoxId), nullptr, nullptr
     );
@@ -525,7 +527,10 @@ void BrowserWindow::OnCreate() {
             wchar_t buf[128] = {};
             GetWindowTextW(h, buf, 128);
             std::wstring newName(buf);
-            if (!newName.empty() && !self->renamingGroupOld_.empty() && newName != self->renamingGroupOld_) {
+            if (!newName.empty() && !self->renamingProfileOld_.empty()) {
+                Settings::RenameProfile(self->renamingProfileOld_, newName);
+                self->renamingProfileOld_.clear();
+            } else if (!newName.empty() && !self->renamingGroupOld_.empty() && newName != self->renamingGroupOld_) {
                 for (auto& t : self->tabs_) {
                     if (t->GroupName() == self->renamingGroupOld_) t->SetGroup(newName, t->GroupColor());
                 }
@@ -534,6 +539,8 @@ void BrowserWindow::OnCreate() {
                     self->collapsedGroups_.erase(self->renamingGroupOld_);
                 }
             }
+            self->renamingGroupOld_.clear();
+            self->renamingProfileOld_.clear();
             ShowWindow(h, SW_HIDE);
             InvalidateRect(self->hwnd_, nullptr, FALSE);
             return 0;
@@ -635,7 +642,7 @@ void BrowserWindow::SwitchWorkspace(const std::wstring& name) {
 }
 
 void BrowserWindow::ShowWorkspaceMenu() {
-    if (contextMenu_.IsOpen()) {
+    if (contextMenu_.IsOpen() || contextMenu_.WasJustClosed()) {
         contextMenu_.Close();
         return;
     }
@@ -661,7 +668,7 @@ void BrowserWindow::ShowWorkspaceMenu() {
 }
 
 void BrowserWindow::ShowProfileMenu() {
-    if (contextMenu_.IsOpen()) {
+    if (contextMenu_.IsOpen() || contextMenu_.WasJustClosed()) {
         contextMenu_.Close();
         return;
     }
@@ -699,6 +706,34 @@ void BrowserWindow::ShowProfileMenu() {
                     SwitchProfile(L"Default");
                 }
             }
+        },
+        [this, profiles, active](int cmd, int sx, int sy) {
+            if (cmd < 100 || static_cast<size_t>(cmd - 100) >= profiles.size()) return;
+            std::wstring target = profiles[static_cast<size_t>(cmd - 100)];
+            std::vector<ContextMenuItem> pitems;
+            pitems.push_back({1, L"Rename Profile", false, false});
+            if (target != L"Default") {
+                pitems.push_back({2, L"Delete Profile", false, false});
+            }
+            float sc = GetDpiForWindow(hwnd_) / 96.0f;
+            contextMenu_.Show(hwnd_, sx, sy, sc, Design::IsSystemDarkMode(), std::move(pitems), [this, target, active](int pcmd) {
+                if (pcmd == 1 && groupRenameBox_) {
+                    renamingProfileOld_ = target;
+                    renamingGroupOld_.clear();
+                    RECT wrc;
+                    GetClientRect(hwnd_, &wrc);
+                    int bY = PxToDip(wrc.bottom) - 42;
+                    int px = sidebarWidth_ - kSidebarPadding - 108;
+                    SetWindowTextW(groupRenameBox_, target.c_str());
+                    MoveWindow(groupRenameBox_, DipToPx(px + 6), DipToPx(bY + 6), DipToPx(96), DipToPx(20), TRUE);
+                    ShowWindow(groupRenameBox_, SW_SHOW);
+                    SetFocus(groupRenameBox_);
+                    SendMessageW(groupRenameBox_, EM_SETSEL, 0, -1);
+                } else if (pcmd == 2) {
+                    Settings::DeleteProfile(target);
+                    if (target == active) SwitchProfile(L"Default");
+                }
+            });
         }
     );
 }
@@ -906,7 +941,7 @@ void BrowserWindow::OnSize() {
     if (findBox_ && sidebarVisible_) {
         MoveWindow(
             findBox_,
-            DipToPx(kSidebarPadding + 8), DipToPx(kTabListTop),
+            DipToPx(kSidebarPadding + 8), DipToPx(GetTabListTop()),
             DipToPx(sidebarWidth_ - 2 * kSidebarPadding - 72), DipToPx(26),
             TRUE
         );
@@ -1215,12 +1250,12 @@ void BrowserWindow::OnPaint() {
             // Count pinned tabs
             size_t pinnedCount = 0;
             for (const auto& t : tabs_) if (t->IsPinned()) ++pinnedCount;
-            float regularTop = static_cast<float>(kTabListTop) + (pinnedCount > 0 ? 52.0f : 0.0f);
+            float regularTop = static_cast<float>(GetTabListTop()) + (pinnedCount > 0 ? 52.0f : 0.0f);
 
             // Draw pinned tabs as 40x40 squares in a row
             for (size_t i = 0; i < pinnedCount; ++i) {
                 float px = static_cast<float>(kSidebarPadding + static_cast<int>(i) * 44);
-                float py = static_cast<float>(kTabListTop);
+                float py = static_cast<float>(GetTabListTop());
                 D2D1_ROUNDED_RECT pRect = D2D1::RoundedRect(D2D1::RectF(px, py, px + 40.0f, py + 40.0f), 8.0f, 8.0f);
                 if (i == activeTabIndex_) {
                     brush->SetColor(ToD2DColor(theme.activeTabBg));
@@ -1388,7 +1423,7 @@ void BrowserWindow::OnPaint() {
 
             groupHeaderHits_.clear();
             groupBounds_.clear();
-            int curY = kTabListTop + (pinnedCount > 0 ? 52 : 0);
+            int curY = GetTabListTop() + (pinnedCount > 0 ? 52 : 0);
             std::wstring lastGrp;
             for (size_t i = pinnedCount; i < tabs_.size(); ++i) {
                 const auto& grp = tabs_[i]->GroupName();
@@ -1485,7 +1520,7 @@ void BrowserWindow::OnPaint() {
 
             // Command Palette overlay (Ctrl+Shift+P)
             if (cmdPaletteOpen_ && textFormat_) {
-                float cpTop = static_cast<float>(kTabListTop);
+                float cpTop = static_cast<float>(GetTabListTop());
                 float cpH = static_cast<float>(40 + cmdFiltered_.size() * 28);
                 D2D1_ROUNDED_RECT cpBg = D2D1::RoundedRect(
                     D2D1::RectF(static_cast<float>(kSidebarPadding), cpTop, static_cast<float>(sidebarWidth_ - kSidebarPadding), cpTop + cpH),
@@ -1597,17 +1632,17 @@ void BrowserWindow::OnPaint() {
 
 int BrowserWindow::TabIndexAt(int x, int y) const {
     if (!sidebarVisible_ || x < kSidebarPadding || x > sidebarWidth_ - kSidebarPadding) return -1;
-    if (y < kTabListTop) return -1;
+    if (y < GetTabListTop()) return -1;
 
     size_t pinnedCount = 0;
     for (const auto& t : tabs_) if (t->IsPinned()) ++pinnedCount;
-    if (pinnedCount > 0 && y < kTabListTop + 40) {
+    if (pinnedCount > 0 && y < GetTabListTop() + 40) {
         int pIdx = (x - kSidebarPadding) / 44;
         if (pIdx >= 0 && static_cast<size_t>(pIdx) < pinnedCount) return pIdx;
         return -1;
     }
 
-    int regularTop = kTabListTop + (pinnedCount > 0 ? 52 : 0);
+    int regularTop = GetTabListTop() + (pinnedCount > 0 ? 52 : 0);
     if (y < regularTop) return -1;
     int curY = regularTop;
     std::wstring lastGrp;
@@ -1737,7 +1772,7 @@ void BrowserWindow::OnLButtonDown(int pxX, int pxY) {
         }
     }
 
-    if (findOpen_ && sidebarVisible_ && y >= kTabListTop - 2 && y <= kTabListTop + 28) {
+    if (findOpen_ && sidebarVisible_ && y >= GetTabListTop() - 2 && y <= GetTabListTop() + 28) {
         int right = sidebarWidth_ - kSidebarPadding;
         if (x >= right - 66 && x < right - 44 && !tabs_.empty()) {
             int len = GetWindowTextLengthW(findBox_);
@@ -1816,7 +1851,7 @@ void BrowserWindow::OnMButtonDown(int pxX, int pxY) {
     int x = PxToDip(pxX);
     int y = PxToDip(pxY);
     if (bookmarksPanelOpen_) return;
-    if (findOpen_ && sidebarVisible_ && y >= kTabListTop - 2 && y <= kTabListTop + 28) {
+    if (findOpen_ && sidebarVisible_ && y >= GetTabListTop() - 2 && y <= GetTabListTop() + 28) {
         int right = sidebarWidth_ - kSidebarPadding;
         if (x >= right - 66 && x < right - 44 && !tabs_.empty()) {
             int len = GetWindowTextLengthW(findBox_);
@@ -1855,7 +1890,7 @@ void BrowserWindow::OnMouseMove(int pxX, int pxY) {
             isDragging_ = true;
         }
         if (isDragging_ && !tabs_.empty()) {
-            int target = (y - kTabListTop) / (kTabHeight + kTabGap);
+            int target = (y - GetTabListTop()) / (kTabHeight + kTabGap);
             if (target < 0) target = 0;
             if (target >= static_cast<int>(tabs_.size())) target = static_cast<int>(tabs_.size()) - 1;
             if (target != draggingTabIndex_) {
@@ -1874,7 +1909,7 @@ void BrowserWindow::OnMouseMove(int pxX, int pxY) {
                     break;
                 }
             }
-            RECT tabArea = {0, kTabListTop, sidebarWidth_, kTabListTop + static_cast<int>(tabs_.size()) * (kTabHeight + kTabGap) + kTabHeight + 60};
+            RECT tabArea = {0, GetTabListTop(), sidebarWidth_, GetTabListTop() + static_cast<int>(tabs_.size()) * (kTabHeight + kTabGap) + kTabHeight + 60};
             InvalidateRect(hwnd_, &tabArea, FALSE);
         }
         return;
@@ -2161,7 +2196,7 @@ bool BrowserWindow::HandleShortcut(UINT vk, bool ctrl, bool alt) {
 void BrowserWindow::OnRButtonUp(int pxX, int pxY) {
     int x = PxToDip(pxX);
     int y = PxToDip(pxY);
-    if (findOpen_ && sidebarVisible_ && y >= kTabListTop - 2 && y <= kTabListTop + 28) {
+    if (findOpen_ && sidebarVisible_ && y >= GetTabListTop() - 2 && y <= GetTabListTop() + 28) {
         int right = sidebarWidth_ - kSidebarPadding;
         if (x >= right - 66 && x < right - 44 && !tabs_.empty()) {
             int len = GetWindowTextLengthW(findBox_);

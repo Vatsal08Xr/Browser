@@ -176,6 +176,20 @@ bool DeleteProfile(const std::wstring& name) {
     return true;
 }
 
+bool RenameProfile(const std::wstring& oldName, const std::wstring& newName) {
+    if (oldName.empty() || newName.empty() || oldName == newName) return false;
+    std::wstring src = GetProfilesRoot() + L"\\" + oldName;
+    std::wstring dst = GetProfilesRoot() + L"\\" + newName;
+    if (!MoveFileW(src.c_str(), dst.c_str())) return false;
+    if (g_activeProfile == oldName) {
+        g_activeProfile = newName;
+        std::wstring marker = GetBaseDir() + L"\\active_profile.txt";
+        std::ofstream f(WideToUtf8(marker), std::ios::binary | std::ios::trunc);
+        if (f.is_open()) f << WideToUtf8(newName);
+    }
+    return true;
+}
+
 namespace {
 std::vector<ShortcutBinding>& GetShortcutsMutable();
 }

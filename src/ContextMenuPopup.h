@@ -27,9 +27,11 @@ public:
               std::vector<ContextMenuItem> items,
               std::function<void(int id)> onSelect,
               std::function<void(COLORREF col)> onSelectColor = nullptr,
-              std::function<void(int id)> onDelete = nullptr);
+              std::function<void(int id)> onDelete = nullptr,
+              std::function<void(int id, int sx, int sy)> onRightClick = nullptr);
     void Close();
     bool IsOpen() const { return hwnd_ != nullptr && IsWindowVisible(hwnd_); }
+    bool WasJustClosed() const { return GetTickCount() - lastCloseTick_ < 250; }
 
 private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -47,6 +49,8 @@ private:
     std::function<void(int)> onSelect_;
     std::function<void(COLORREF)> onSelectColor_;
     std::function<void(int)> onDelete_;
+    std::function<void(int, int, int)> onRightClick_;
+    DWORD lastCloseTick_ = 0;
 
     Microsoft::WRL::ComPtr<ID2D1Factory> d2dFactory_;
     Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> renderTarget_;

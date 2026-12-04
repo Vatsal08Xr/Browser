@@ -49,6 +49,7 @@ std::vector<std::wstring> ListProfiles();
 bool CreateProfile(const std::wstring& name);
 bool SwitchProfile(const std::wstring& name);
 bool DeleteProfile(const std::wstring& name);
+bool RenameProfile(const std::wstring& oldName, const std::wstring& newName);
 
 struct ShortcutBinding {
     std::wstring action;
