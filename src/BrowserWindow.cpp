@@ -665,18 +665,37 @@ void BrowserWindow::ShowWorkspaceMenu() {
     POINT pt = {DipToPx(kSidebarPadding), DipToPx(kWorkspaceTop + 26)};
     ClientToScreen(hwnd_, &pt);
     float scale = GetDpiForWindow(hwnd_) / 96.0f;
-    contextMenu_.Show(hwnd_, pt.x, pt.y, scale, Design::IsSystemDarkMode(), std::move(items), [this, list](int cmd) {
-        if (cmd == 1) {
-            int n = static_cast<int>(list.size()) + 1;
-            std::wstring nm;
-            do {
-                nm = L"Workspace " + std::to_wstring(n++);
-            } while (std::find(list.begin(), list.end(), nm) != list.end());
-            SwitchWorkspace(nm);
-        } else if (cmd >= 100 && static_cast<size_t>(cmd - 100) < list.size()) {
-            SwitchWorkspace(list[static_cast<size_t>(cmd - 100)]);
+    contextMenu_.Show(hwnd_, pt.x, pt.y, scale, Design::IsSystemDarkMode(), std::move(items),
+        [this, list](int cmd) {
+            if (cmd == 1) {
+                int n = static_cast<int>(list.size()) + 1;
+                std::wstring nm;
+                do {
+                    nm = L"Workspace " + std::to_wstring(n++);
+                } while (std::find(list.begin(), list.end(), nm) != list.end());
+                SwitchWorkspace(nm);
+            } else if (cmd >= 100 && static_cast<size_t>(cmd - 100) < list.size()) {
+                SwitchWorkspace(list[static_cast<size_t>(cmd - 100)]);
+            }
+        },
+        nullptr, nullptr,
+        [this, list](int cmd, int sx, int sy) {
+            if (list.size() <= 1 || cmd < 100 || static_cast<size_t>(cmd - 100) >= list.size()) return;
+            std::wstring target = list[static_cast<size_t>(cmd - 100)];
+            std::vector<ContextMenuItem> witems = {{1, L"Delete Workspace", false, false}};
+            float sc = GetDpiForWindow(hwnd_) / 96.0f;
+            subContextMenu_.Show(hwnd_, sx, sy, sc, Design::IsSystemDarkMode(), std::move(witems), [this, target](int wcmd) {
+                contextMenu_.Close();
+                if (wcmd == 1 && Session::DeleteWorkspace(target)) {
+                    if (target == activeWorkspace_) {
+                        auto rem = Session::ListWorkspaces();
+                        if (!rem.empty()) SwitchWorkspace(rem.front());
+                    }
+                    InvalidateRect(hwnd_, nullptr, FALSE);
+                }
+            });
         }
-    });
+    );
 }
 
 void BrowserWindow::ShowProfileMenu() {
@@ -743,8 +762,8 @@ void BrowserWindow::ShowProfileMenu() {
                     SetFocus(groupRenameBox_);
                     SendMessageW(groupRenameBox_, EM_SETSEL, 0, -1);
                 } else if (pcmd == 2) {
-                    Settings::DeleteProfile(target);
                     if (target == active) SwitchProfile(L"Default");
+                    Settings::DeleteProfile(target);
                     InvalidateRect(hwnd_, nullptr, FALSE);
                 }
             });

@@ -130,6 +130,12 @@ bool LoadWorkspace(const std::wstring& name, State& outState) {
     return LoadFromPath(Settings::GetProfileDir() + L"\\workspace_" + name + L".json", outState);
 }
 
+bool DeleteWorkspace(const std::wstring& name) {
+    if (name.empty() || ListWorkspaces().size() <= 1) return false;
+    std::wstring path = Settings::GetProfileDir() + L"\\workspace_" + name + L".json";
+    return DeleteFileW(path.c_str()) != 0;
+}
+
 std::vector<std::wstring> ListWorkspaces() {
     std::vector<std::wstring> res;
     res.push_back(L"Personal");
