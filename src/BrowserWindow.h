@@ -115,6 +115,7 @@ private:
 
     BookmarkPopup bookmarkPopup_;
     ContextMenuPopup contextMenu_;
+    ContextMenuPopup subContextMenu_;
     FindOverlay findOverlay_;
     void ToggleFindOverlay();
 

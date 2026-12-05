@@ -579,6 +579,10 @@ void BrowserWindow::RestoreStartupTabs() {
         CreateTab(Omnibox::ResolveInput(Settings::GetStartupUrl()), true);
     } else {
         CreateTab(L"about:blank", true);
+        Session::State initState;
+        initState.activeIndex = 0;
+        initState.tabs.push_back({L"about:blank", L"New Tab", false});
+        Session::SaveWorkspace(activeWorkspace_, initState);
     }
 }
 
@@ -632,6 +636,10 @@ void BrowserWindow::SwitchWorkspace(const std::wstring& name) {
         SwitchToTab(nextState.activeIndex < tabs_.size() ? nextState.activeIndex : 0);
     } else {
         CreateTab(L"about:blank", true);
+        Session::State initState;
+        initState.activeIndex = 0;
+        initState.tabs.push_back({L"about:blank", L"New Tab", false});
+        Session::SaveWorkspace(activeWorkspace_, initState);
     }
     toastText_ = L"Workspace: " + activeWorkspace_;
     SetTimer(hwnd_, kToastTimerId, 2000, nullptr);
@@ -659,7 +667,11 @@ void BrowserWindow::ShowWorkspaceMenu() {
     float scale = GetDpiForWindow(hwnd_) / 96.0f;
     contextMenu_.Show(hwnd_, pt.x, pt.y, scale, Design::IsSystemDarkMode(), std::move(items), [this, list](int cmd) {
         if (cmd == 1) {
-            std::wstring nm = L"Workspace " + std::to_wstring(list.size() + 1);
+            int n = static_cast<int>(list.size()) + 1;
+            std::wstring nm;
+            do {
+                nm = L"Workspace " + std::to_wstring(n++);
+            } while (std::find(list.begin(), list.end(), nm) != list.end());
             SwitchWorkspace(nm);
         } else if (cmd >= 100 && static_cast<size_t>(cmd - 100) < list.size()) {
             SwitchWorkspace(list[static_cast<size_t>(cmd - 100)]);
@@ -676,7 +688,7 @@ void BrowserWindow::ShowProfileMenu() {
     std::wstring active = Settings::GetActiveProfile();
     std::vector<ContextMenuItem> items;
     for (size_t i = 0; i < profiles.size(); ++i) {
-        items.push_back({static_cast<int>(100 + i), profiles[i], profiles[i] == active, false, {}, 0, profiles[i] != L"Default"});
+        items.push_back({static_cast<int>(100 + i), profiles[i], profiles[i] == active, false});
     }
     items.push_back({0, L"", false, true});
     items.push_back({1, L"+ New Profile", false, false});
@@ -716,7 +728,8 @@ void BrowserWindow::ShowProfileMenu() {
                 pitems.push_back({2, L"Delete Profile", false, false});
             }
             float sc = GetDpiForWindow(hwnd_) / 96.0f;
-            contextMenu_.Show(hwnd_, sx, sy, sc, Design::IsSystemDarkMode(), std::move(pitems), [this, target, active](int pcmd) {
+            subContextMenu_.Show(hwnd_, sx, sy, sc, Design::IsSystemDarkMode(), std::move(pitems), [this, target, active](int pcmd) {
+                contextMenu_.Close();
                 if (pcmd == 1 && groupRenameBox_) {
                     renamingProfileOld_ = target;
                     renamingGroupOld_.clear();
@@ -732,6 +745,7 @@ void BrowserWindow::ShowProfileMenu() {
                 } else if (pcmd == 2) {
                     Settings::DeleteProfile(target);
                     if (target == active) SwitchProfile(L"Default");
+                    InvalidateRect(hwnd_, nullptr, FALSE);
                 }
             });
         }

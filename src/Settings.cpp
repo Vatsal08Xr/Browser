@@ -4,6 +4,7 @@
 #include <shellapi.h>
 #include <fstream>
 #include <sstream>
+#include <filesystem>
 
 namespace Settings {
 
@@ -167,13 +168,10 @@ bool SwitchProfile(const std::wstring& name) {
 
 bool DeleteProfile(const std::wstring& name) {
     if (name.empty() || name == L"Default") return false;
-    std::wstring dir = GetProfilesRoot() + L"\\" + name + L"\0";
-    SHFILEOPSTRUCTW op = {};
-    op.wFunc = FO_DELETE;
-    op.pFrom = dir.c_str();
-    op.fFlags = FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT;
-    SHFileOperationW(&op);
-    return true;
+    std::error_code ec;
+    std::filesystem::path p = std::filesystem::path(GetProfilesRoot()) / name;
+    std::filesystem::remove_all(p, ec);
+    return !std::filesystem::exists(p, ec);
 }
 
 bool RenameProfile(const std::wstring& oldName, const std::wstring& newName) {

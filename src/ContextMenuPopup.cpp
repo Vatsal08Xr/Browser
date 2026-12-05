@@ -136,9 +136,7 @@ LRESULT ContextMenuPopup::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) 
                 int id = items_[idx].id;
                 POINT pt = {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
                 ClientToScreen(hwnd_, &pt);
-                auto cbR = onRightClick_;
-                Close();
-                cbR(id, pt.x, pt.y);
+                onRightClick_(id, pt.x, pt.y);
             }
             return 0;
         }
