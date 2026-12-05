@@ -52,6 +52,10 @@ if(MINGW)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${webview2_SOURCE_DIR}/build/native/${WEBVIEW2_ARCH}/WebView2Loader.dll"
         "$<TARGET_FILE_DIR:Search>/WebView2Loader.dll"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:Search>/resources"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/resources/GreatVibes-Regular.ttf"
+        "$<TARGET_FILE_DIR:Search>/resources/GreatVibes-Regular.ttf"
     )
 else()
     target_link_libraries(Search PRIVATE

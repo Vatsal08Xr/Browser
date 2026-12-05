@@ -18,7 +18,7 @@ inline std::wstring GetHtml(bool dark) {
     const wchar_t* surface = dark ? L"#1A1A1A" : L"#FFFFFF";
     const wchar_t* border = dark ? L"#2E2E32" : L"#D1D1D6";
     const wchar_t* muted = dark ? L"#888888" : L"#6E6E73";
-    const wchar_t* accent = dark ? L"#E0E0E0" : L"#1D1D1F";
+    const wchar_t* accent = dark ? L"#A0C4FF" : L"#3B82F6";
 
     std::wstring html = L"<!DOCTYPE html><html><head><meta charset='utf-8'>"
         L"<title>New Tab</title><style>"
@@ -26,9 +26,9 @@ inline std::wstring GetHtml(bool dark) {
         L"body{background:"; html += bg; html += L";color:"; html += fg;
         html += L";font-family:'Segoe UI Variable','Segoe UI',sans-serif;"
         L"height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;}"
-        L".greet{position:relative;z-index:1;text-align:center;margin-bottom:18px;user-select:none;}"
+        L".greet{position:relative;z-index:1;display:flex;align-items:baseline;justify-content:center;flex-wrap:wrap;margin-bottom:10px;user-select:none;}"
         L".hi{font-size:28px;font-weight:500;letter-spacing:-0.3px;}"
-        L".name{font-family:'Segoe Script','Ink Free',cursive;font-size:96px;font-style:italic;letter-spacing:-1px;line-height:0.95;color:"; html += accent;
+        L".name{position:relative;z-index:1;font-family:'Great Vibes','Segoe Script',cursive;font-size:96px;line-height:0.9;color:"; html += accent;
         html += L";margin-left:10px;display:inline-block;vertical-align:baseline;}"
         L"form{position:relative;z-index:10;width:100%;max-width:540px;padding:0 20px;}"
         L"input{width:100%;padding:15px 20px;font-size:15px;border-radius:14px;"
