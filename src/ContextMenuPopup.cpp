@@ -114,7 +114,7 @@ LRESULT CALLBACK ContextMenuPopup::WndProc(HWND hwnd, UINT msg, WPARAM wParam, L
 LRESULT ContextMenuPopup::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
         case WM_KILLFOCUS:
-            Close();
+            if (!keepOpenOnBlur_) Close();
             return 0;
         case WM_KEYDOWN:
             if (wParam == VK_ESCAPE) {
@@ -136,6 +136,7 @@ LRESULT ContextMenuPopup::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) 
                 int id = items_[idx].id;
                 POINT pt = {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
                 ClientToScreen(hwnd_, &pt);
+                keepOpenOnBlur_ = true;
                 onRightClick_(id, pt.x, pt.y);
             }
             return 0;

@@ -685,9 +685,14 @@ void BrowserWindow::ShowWorkspaceMenu() {
             std::vector<ContextMenuItem> witems = {{1, L"Delete Workspace", false, false}};
             float sc = GetDpiForWindow(hwnd_) / 96.0f;
             subContextMenu_.Show(hwnd_, sx, sy, sc, Design::IsSystemDarkMode(), std::move(witems), [this, target](int wcmd) {
+                contextMenu_.SetKeepOpenOnBlur(false);
                 contextMenu_.Close();
-                if (wcmd == 1 && Session::DeleteWorkspace(target)) {
+                if (wcmd == 1) {
                     if (target == activeWorkspace_) {
+                        tabs_.clear();
+                        activeTabIndex_ = 0;
+                    }
+                    if (Session::DeleteWorkspace(target) && target == activeWorkspace_) {
                         auto rem = Session::ListWorkspaces();
                         if (!rem.empty()) SwitchWorkspace(rem.front());
                     }
@@ -748,6 +753,7 @@ void BrowserWindow::ShowProfileMenu() {
             }
             float sc = GetDpiForWindow(hwnd_) / 96.0f;
             subContextMenu_.Show(hwnd_, sx, sy, sc, Design::IsSystemDarkMode(), std::move(pitems), [this, target, active](int pcmd) {
+                contextMenu_.SetKeepOpenOnBlur(false);
                 contextMenu_.Close();
                 if (pcmd == 1 && groupRenameBox_) {
                     renamingProfileOld_ = target;
@@ -762,8 +768,12 @@ void BrowserWindow::ShowProfileMenu() {
                     SetFocus(groupRenameBox_);
                     SendMessageW(groupRenameBox_, EM_SETSEL, 0, -1);
                 } else if (pcmd == 2) {
-                    if (target == active) SwitchProfile(L"Default");
+                    if (target == active) {
+                        tabs_.clear();
+                        activeTabIndex_ = 0;
+                    }
                     Settings::DeleteProfile(target);
+                    if (target == active) SwitchProfile(L"Default");
                     InvalidateRect(hwnd_, nullptr, FALSE);
                 }
             });
@@ -1631,9 +1641,9 @@ void BrowserWindow::OnPaint() {
                 }
             }
             {
-                float px = static_cast<float>(sidebarWidth_ - kSidebarPadding - 108);
-                D2D1_RECT_F pRect = D2D1::RectF(px, bottomY, px + 108.0f, bottomY + 32.0f);
-                D2D1_ROUNDED_RECT prRect = D2D1::RoundedRect(pRect, 6.0f, 6.0f);
+                float px = static_cast<float>(sidebarWidth_ - kSidebarPadding - 32);
+                D2D1_RECT_F pRect = D2D1::RectF(px, bottomY, px + 32.0f, bottomY + 32.0f);
+                D2D1_ROUNDED_RECT prRect = D2D1::RoundedRect(pRect, 16.0f, 16.0f);
                 if (hoveredBottomBtn_ == 2) {
                     brush->SetColor(ToD2DColor(theme.hoverTabBg));
                     renderTarget_->FillRoundedRectangle(prRect, brush.Get());
@@ -1643,13 +1653,7 @@ void BrowserWindow::OnPaint() {
                 if (fluentIconFormat_ || iconFormat_) {
                     auto* fmt = fluentIconFormat_ ? fluentIconFormat_.Get() : iconFormat_.Get();
                     brush->SetColor(ToD2DColor(theme.textSecondary));
-                    renderTarget_->DrawText(L"\uE77B", 1, fmt, D2D1::RectF(px + 4.0f, bottomY, px + 26.0f, bottomY + 32.0f), brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
-                }
-                if (textFormat_) {
-                    std::wstring prof = Settings::GetActiveProfile();
-                    brush->SetColor(ToD2DColor(theme.textSecondary));
-                    renderTarget_->DrawText(prof.c_str(), static_cast<UINT32>(prof.size()), textFormat_.Get(),
-                                            D2D1::RectF(px + 28.0f, bottomY, px + 104.0f, bottomY + 32.0f), brush.Get());
+                    renderTarget_->DrawText(L"\uE77B", 1, fmt, pRect, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
                 }
             }
         }
@@ -1702,6 +1706,11 @@ bool BrowserWindow::IsCloseButtonAt(int x, int, size_t) const {
 void BrowserWindow::OnLButtonDown(int pxX, int pxY) {
     int x = PxToDip(pxX);
     int y = PxToDip(pxY);
+    if (sidebarVisible_ && std::abs(x - sidebarWidth_) <= 5) {
+        isResizingSidebar_ = true;
+        SetCapture(hwnd_);
+        return;
+    }
     if (sidebarVisible_ && Settings::IsWorkspacesEnabled() && y >= kWorkspaceTop && y <= kWorkspaceTop + 24 && x >= kSidebarPadding && x <= sidebarWidth_ - kSidebarPadding) {
         ShowWorkspaceMenu();
         return;
@@ -1755,8 +1764,8 @@ void BrowserWindow::OnLButtonDown(int pxX, int pxY) {
     GetClientRect(hwnd_, &rc);
     int bottomY = PxToDip(rc.bottom) - 42;
     if (sidebarVisible_ && y >= bottomY && y <= bottomY + 32) {
-        int px = sidebarWidth_ - kSidebarPadding - 108;
-        if (x >= px && x <= px + 108) {
+        int px = sidebarWidth_ - kSidebarPadding - 32;
+        if (x >= px && x <= px + 32) {
             bookmarkPopup_.Close();
             ShowProfileMenu();
             return;
@@ -1858,6 +1867,11 @@ void BrowserWindow::OnLButtonDown(int pxX, int pxY) {
 }
 
 void BrowserWindow::OnLButtonUp(int, int) {
+    if (isResizingSidebar_) {
+        isResizingSidebar_ = false;
+        ReleaseCapture();
+        return;
+    }
     if (pressedNavBtn_ >= 0) {
         pressedNavBtn_ = -1;
         InvalidateRect(hwnd_, nullptr, FALSE);
@@ -1917,6 +1931,15 @@ void BrowserWindow::OnMButtonDown(int pxX, int pxY) {
 void BrowserWindow::OnMouseMove(int pxX, int pxY) {
     int x = PxToDip(pxX);
     int y = PxToDip(pxY);
+    if (isResizingSidebar_) {
+        sidebarWidth_ = std::clamp(x, 180, 420);
+        OnSize();
+        InvalidateRect(hwnd_, nullptr, FALSE);
+        return;
+    }
+    if (sidebarVisible_ && std::abs(x - sidebarWidth_) <= 5) {
+        SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+    }
     if (draggingTabIndex_ >= 0) {
         dragCurrentY_ = y;
         if (!isDragging_ && std::abs(y - dragStartY_) > 6) {
@@ -1966,8 +1989,8 @@ void BrowserWindow::OnMouseMove(int pxX, int pxY) {
     int bottomY = PxToDip(rc.bottom) - 42;
     int bottomBtn = -1;
     if (sidebarVisible_ && y >= bottomY && y <= bottomY + 32) {
-        int px = sidebarWidth_ - kSidebarPadding - 108;
-        if (x >= px && x <= px + 108) {
+        int px = sidebarWidth_ - kSidebarPadding - 32;
+        if (x >= px && x <= px + 32) {
             bottomBtn = 2;
         } else {
             for (int b = 0; b < 2; ++b) {
@@ -1983,8 +2006,8 @@ void BrowserWindow::OnMouseMove(int pxX, int pxY) {
         auto invBtn = [&](int b) {
             if (b < 0) return;
             if (b == 2) {
-                int px = sidebarWidth_ - kSidebarPadding - 108;
-                RECT r = {DipToPx(px), DipToPx(bottomY), DipToPx(px + 108), DipToPx(bottomY + 32)};
+                int px = sidebarWidth_ - kSidebarPadding - 32;
+                RECT r = {DipToPx(px), DipToPx(bottomY), DipToPx(px + 32), DipToPx(bottomY + 32)};
                 InvalidateRect(hwnd_, &r, FALSE);
                 return;
             }

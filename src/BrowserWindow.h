@@ -104,6 +104,7 @@ private:
     int dragStartY_ = 0;
     int dragCurrentY_ = 0;
     bool isDragging_ = false;
+    bool isResizingSidebar_ = false;
     bool findOpen_ = false;
     bool cmdPaletteOpen_ = false;
     int cmdSelectedIndex_ = 0;
