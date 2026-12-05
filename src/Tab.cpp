@@ -329,6 +329,7 @@ void Tab::EnsureWebView(
                                     else if (msg == L"startup:continue") Settings::SetStartupMode(Settings::StartupMode::ContinueSession);
                                     else if (msg == L"startup:url") Settings::SetStartupMode(Settings::StartupMode::SpecificUrl);
                                     else if (msg.rfind(L"startupUrl:", 0) == 0) Settings::SetStartupUrl(msg.substr(11));
+                                    else if (msg.rfind(L"userName:", 0) == 0) Settings::SetUserName(msg.substr(9));
                                     else if (msg.rfind(L"shortcut:", 0) == 0) {
                                         std::wstring rest = msg.substr(9);
                                         size_t eq = rest.find(L'=');

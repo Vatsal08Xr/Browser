@@ -15,6 +15,7 @@ bool g_darkMode = true;
 bool g_adBlockEnabled = true;
 StartupMode g_startupMode = StartupMode::NewTab;
 std::wstring g_startupUrl = L"https://duckduckgo.com";
+std::wstring g_userName = L"User";
 int g_winX = CW_USEDEFAULT;
 int g_winY = CW_USEDEFAULT;
 int g_winW = 1280;
@@ -96,6 +97,9 @@ StartupMode GetStartupMode() { return g_startupMode; }
 void SetStartupMode(StartupMode mode) { g_startupMode = mode; }
 const std::wstring& GetStartupUrl() { return g_startupUrl; }
 void SetStartupUrl(const std::wstring& url) { g_startupUrl = url; }
+
+const std::wstring& GetUserName() { return g_userName; }
+void SetUserName(const std::wstring& name) { g_userName = name.empty() ? L"User" : name; }
 
 void GetWindowState(int& x, int& y, int& w, int& h, bool& maximized) {
     x = g_winX; y = g_winY; w = g_winW; h = g_winH; maximized = g_winMax;
@@ -200,6 +204,7 @@ void Load() {
         g_adBlockEnabled = true;
         g_startupMode = StartupMode::NewTab;
         g_startupUrl = L"https://duckduckgo.com";
+        g_userName = L"User";
         g_hibernateMinutes = 30;
         g_workspacesEnabled = true;
         return;
@@ -255,6 +260,17 @@ void Load() {
     g_winH = readInt("\"winH\"", 820);
     g_hibernateMinutes = readInt("\"hibernateMinutes\"", 30);
     g_workspacesEnabled = (json.find("\"workspacesEnabled\": false") == std::string::npos);
+    {
+        size_t nPos = json.find("\"userName\"");
+        if (nPos != std::string::npos) {
+            size_t q1 = json.find('"', json.find(':', nPos) + 1);
+            size_t q2 = (q1 != std::string::npos) ? json.find('"', q1 + 1) : std::string::npos;
+            if (q1 != std::string::npos && q2 != std::string::npos) {
+                std::string u8 = json.substr(q1 + 1, q2 - q1 - 1);
+                if (!u8.empty()) g_userName = Utf8ToWideLocal(u8);
+            }
+        }
+    }
 
     for (auto& s : GetShortcutsMutable()) {
         std::string key = "\"shortcut_" + WideToUtf8(s.action) + "\"";
@@ -286,6 +302,7 @@ bool Save() {
          << "  \"adBlock\": " << (g_adBlockEnabled ? "true" : "false") << ",\n"
          << "  \"startupMode\": \"" << modeStr << "\",\n"
          << "  \"startupUrl\": \"" << WideToUtf8(g_startupUrl) << "\",\n"
+         << "  \"userName\": \"" << WideToUtf8(g_userName) << "\",\n"
          << "  \"winX\": " << g_winX << ",\n"
          << "  \"winY\": " << g_winY << ",\n"
          << "  \"winW\": " << g_winW << ",\n"

@@ -82,6 +82,11 @@ inline std::wstring GetHtml(bool dark) {
         L"</div><div class='main'><div class='wrap'>"
 
         L"<div id='general' class='pane active'><h1>General</h1>"
+        L"<div class='sec'>Personalization</div><div class='card'><div class='row'>"
+        L"<div><div class='lbl'>What should we call you?</div><div class='sub'>Displayed on your New Tab page</div></div>"
+        L"<input type='text' style='max-width:220px;' value='"; html += Settings::GetUserName(); html += L"' placeholder='User' "
+        L"oninput=\"post('userName:'+this.value)\" onchange=\"post('userName:'+this.value)\">"
+        L"</div></div>"
         L"<div class='sec'>On Startup</div><div class='card'>"
         L"<label class='row' style='cursor:pointer;'><span>Open the New Tab page</span><input type='radio' name='st' "; html += stNew; html += L" onchange=\"post('startup:newtab')\"></label>"
         L"<label class='row' style='cursor:pointer;'><span>Continue where you left off</span><input type='radio' name='st' "; html += stCont; html += L" onchange=\"post('startup:continue')\"></label>"

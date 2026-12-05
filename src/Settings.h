@@ -34,6 +34,9 @@ void SetStartupMode(StartupMode mode);
 const std::wstring& GetStartupUrl();
 void SetStartupUrl(const std::wstring& url);
 
+const std::wstring& GetUserName();
+void SetUserName(const std::wstring& name);
+
 void GetWindowState(int& x, int& y, int& w, int& h, bool& maximized);
 void SetWindowState(int x, int y, int w, int h, bool maximized);
 
