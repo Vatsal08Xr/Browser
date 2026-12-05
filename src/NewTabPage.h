@@ -28,8 +28,8 @@ inline std::wstring GetHtml(bool dark) {
         L"height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;}"
         L".greet{position:relative;z-index:1;display:flex;align-items:baseline;justify-content:center;flex-wrap:wrap;margin-bottom:10px;user-select:none;}"
         L".hi{font-size:28px;font-weight:500;letter-spacing:-0.3px;}"
-        L".name{position:relative;z-index:1;font-family:'Great Vibes','Segoe Script',cursive;font-size:96px;line-height:0.9;color:"; html += accent;
-        html += L";margin-left:10px;display:inline-block;vertical-align:baseline;}"
+        L".name{position:relative;z-index:1;font-family:'Great Vibes','Segoe Script',cursive;font-size:100px;line-height:0.9;color:#E0E0E0"
+        L"margin-left:10px;display:inline-block;vertical-align:baseline;}"
         L"form{position:relative;z-index:10;width:100%;max-width:540px;padding:0 20px;}"
         L"input{width:100%;padding:15px 20px;font-size:15px;border-radius:14px;"
         L"border:1px solid "; html += border; html += L";background:"; html += surface;
