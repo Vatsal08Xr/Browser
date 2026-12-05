@@ -139,6 +139,8 @@ private:
     ULONGLONG lastGestureTick_ = 0;
     int pullDownDelta_ = 0;
     ULONGLONG lastPullTick_ = 0;
+    int tabScrollOffset_ = 0;
+    int maxTabScroll_ = 0;
 
     std::wstring currentUrl_;
     std::wstring toastText_;

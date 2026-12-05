@@ -390,6 +390,13 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         }
         case WM_MOUSEWHEEL: {
             int delta = GET_WHEEL_DELTA_WPARAM(wParam);
+            POINT pt = {static_cast<int>(static_cast<short>(LOWORD(lParam))), static_cast<int>(static_cast<short>(HIWORD(lParam)))};
+            ScreenToClient(hwnd_, &pt);
+            if (sidebarVisible_ && PxToDip(pt.x) < sidebarWidth_) {
+                tabScrollOffset_ = std::clamp(tabScrollOffset_ - (delta / 120) * 36, 0, maxTabScroll_);
+                InvalidateRect(hwnd_, nullptr, FALSE);
+                return 0;
+            }
             ULONGLONG now = GetTickCount64();
             if (delta > 0 && !tabs_.empty() && now - lastGestureTick_ > 1000) {
                 if (now - lastPullTick_ > 300) pullDownDelta_ = 0;
@@ -1466,7 +1473,13 @@ void BrowserWindow::OnPaint() {
 
             groupHeaderHits_.clear();
             groupBounds_.clear();
-            int curY = GetTabListTop() + (pinnedCount > 0 ? 52 : 0);
+            int listTop = GetTabListTop() + (pinnedCount > 0 ? 52 : 0);
+            int curY = listTop - tabScrollOffset_;
+            float clipBottom = static_cast<float>(PxToDip(rc.bottom)) - 50.0f;
+            renderTarget_->PushAxisAlignedClip(
+                D2D1::RectF(0.0f, static_cast<float>(listTop), static_cast<float>(sidebarWidth_), clipBottom),
+                D2D1_ANTIALIAS_MODE_PER_PRIMITIVE
+            );
             std::wstring lastGrp;
             for (size_t i = pinnedCount; i < tabs_.size(); ++i) {
                 const auto& grp = tabs_[i]->GroupName();
@@ -1536,6 +1549,11 @@ void BrowserWindow::OnPaint() {
                 float ghostTop = static_cast<float>(dragCurrentY_ - kTabHeight / 2);
                 drawTab(static_cast<size_t>(draggingTabIndex_), 0.75f, ghostTop);
             }
+            renderTarget_->PopAxisAlignedClip();
+            int totalContentH = (curY + tabScrollOffset_) - listTop;
+            int visibleH = (PxToDip(rc.bottom) - 50) - listTop;
+            maxTabScroll_ = std::max(0, totalContentH - visibleH);
+            if (tabScrollOffset_ > maxTabScroll_) tabScrollOffset_ = maxTabScroll_;
 
             // Omnibox Autocomplete dropdown
             if (!autocompleteItems_.empty() && textFormat_) {
@@ -1680,8 +1698,10 @@ int BrowserWindow::TabIndexAt(int x, int y) const {
     }
 
     int regularTop = GetTabListTop() + (pinnedCount > 0 ? 52 : 0);
-    if (y < regularTop) return -1;
-    int curY = regularTop;
+    RECT wrc;
+    GetClientRect(hwnd_, &wrc);
+    if (y < regularTop || y >= PxToDip(wrc.bottom) - 50) return -1;
+    int curY = regularTop - tabScrollOffset_;
     std::wstring lastGrp;
     for (size_t i = pinnedCount; i < tabs_.size(); ++i) {
         const auto& grp = tabs_[i]->GroupName();
@@ -2153,6 +2173,15 @@ bool BrowserWindow::HandleShortcut(UINT vk, bool ctrl, bool alt) {
         }
     }
     bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+    if (ctrl && !alt && vk == VK_TAB) {
+        if (!tabs_.empty()) {
+            size_t next = shift
+                ? ((activeTabIndex_ == 0) ? (tabs_.size() - 1) : (activeTabIndex_ - 1))
+                : ((activeTabIndex_ + 1) % tabs_.size());
+            SwitchToTab(next);
+        }
+        return true;
+    }
     if (Settings::MatchesShortcut(L"focus_omnibox", vk, ctrl, shift, alt)) {
         FocusOmnibox();
         return true;
