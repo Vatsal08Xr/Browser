@@ -1709,6 +1709,7 @@ void BrowserWindow::OnLButtonDown(int pxX, int pxY) {
     if (sidebarVisible_ && std::abs(x - sidebarWidth_) <= 5) {
         isResizingSidebar_ = true;
         SetCapture(hwnd_);
+        SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
         return;
     }
     if (sidebarVisible_ && Settings::IsWorkspacesEnabled() && y >= kWorkspaceTop && y <= kWorkspaceTop + 24 && x >= kSidebarPadding && x <= sidebarWidth_ - kSidebarPadding) {
@@ -1932,6 +1933,7 @@ void BrowserWindow::OnMouseMove(int pxX, int pxY) {
     int x = PxToDip(pxX);
     int y = PxToDip(pxY);
     if (isResizingSidebar_) {
+        SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
         sidebarWidth_ = std::clamp(x, 180, 420);
         OnSize();
         InvalidateRect(hwnd_, nullptr, FALSE);
@@ -2331,8 +2333,9 @@ void BrowserWindow::OnRButtonUp(int pxX, int pxY) {
     items.push_back({1, L"Reload", false, false});
     items.push_back({2, L"Duplicate", false, false});
     items.push_back({4, tabs_[idx]->IsPinned() ? L"Unpin Tab" : L"Pin Tab", false, false});
-    items.push_back({5, L"New Group", false, false});
-    if (!tabs_[idx]->GroupName().empty()) {
+    if (tabs_[idx]->GroupName().empty()) {
+        items.push_back({5, L"New Group", false, false});
+    } else {
         items.push_back({6, L"Remove from Group", false, false});
     }
     items.push_back({0, L"", false, true});
