@@ -1,0 +1,4 @@
+#ifdef __MINGW32__
+1 24 "app.manifest"
+#endif
+101 ICON "app.ico"
