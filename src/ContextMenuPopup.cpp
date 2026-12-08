@@ -3,7 +3,7 @@
 
 namespace {
 const wchar_t* kCtxMenuClass = L"WinterContextMenuClass";
-constexpr int kMenuWidth = 188;
+constexpr int kMenuWidth = 204;
 constexpr int kItemH = 30;
 constexpr int kSepH = 9;
 constexpr int kPadY = 6;
@@ -81,6 +81,10 @@ void ContextMenuPopup::Close() {
         hwnd_ = nullptr;
         renderTarget_.Reset();
         DestroyWindow(h);
+        if (onClose_) {
+            auto cb = std::move(onClose_);
+            cb();
+        }
     }
 }
 
@@ -89,7 +93,7 @@ int ContextMenuPopup::ItemAtY(int py) const {
     float cur = static_cast<float>(kPadY);
     for (size_t i = 0; i < items_.size(); ++i) {
         float h = static_cast<float>(items_[i].separator ? kSepH : kItemH);
-        if (!items_[i].separator && dipY >= cur && dipY < cur + h) {
+        if (!items_[i].separator && !items_[i].disabled && dipY >= cur && dipY < cur + h) {
             return static_cast<int>(i);
         }
         cur += h;
@@ -249,12 +253,12 @@ void ContextMenuPopup::Render() {
             cur += kItemH;
             continue;
         }
-        if (static_cast<int>(i) == hoveredIndex_) {
+        if (static_cast<int>(i) == hoveredIndex_ && !it.disabled) {
             brush->SetColor(D2D1::ColorF(dark_ ? 0x2A2A2E : 0xE5E5EA));
             renderTarget_->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(6.0f, cur + 1.0f, w - 6.0f, cur + kItemH - 1.0f), 6.0f, 6.0f), brush.Get());
         }
         if (textFormat_) {
-            brush->SetColor(D2D1::ColorF(dark_ ? 0xFFFFFF : 0x1D1D1F));
+            brush->SetColor(D2D1::ColorF(it.disabled ? 0x666666 : (dark_ ? 0xFFFFFF : 0x1D1D1F)));
             std::wstring lbl = (it.checked ? L"✓  " : L"") + it.label;
             renderTarget_->DrawText(lbl.c_str(), static_cast<UINT32>(lbl.size()), textFormat_.Get(),
                                     D2D1::RectF(14.0f, cur, w - (it.hasDelete ? 32.0f : 12.0f), cur + kItemH), brush.Get());

@@ -37,6 +37,11 @@ void SetStartupUrl(const std::wstring& url);
 const std::wstring& GetUserName();
 void SetUserName(const std::wstring& name);
 
+COLORREF GetAccentColor();
+void SetAccentColor(COLORREF color);
+std::wstring GetAccentColorHex();
+void SetAccentColorHex(const std::wstring& hex);
+
 void GetWindowState(int& x, int& y, int& w, int& h, bool& maximized);
 void SetWindowState(int x, int y, int w, int h, bool maximized);
 

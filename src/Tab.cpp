@@ -137,9 +137,13 @@ void Tab::EnsureWebView(
                             [this, onStateChanged](ICoreWebView2* sender, ICoreWebView2NavigationCompletedEventArgs*) -> HRESULT {
                                 isLoading_ = false;
                                 if (pendingScrollY_ > 0) {
-                                    std::wstring js = L"window.scrollTo(0," + std::to_wstring(pendingScrollY_) + L");";
+                                    int targetY = pendingScrollY_;
                                     pendingScrollY_ = -1;
+                                    scrollY_ = targetY;
+                                    std::wstring js = L"(function(y){var t=0;function go(){window.scrollTo(0,y);if(Math.abs(window.scrollY-y)>20&&t++<10)setTimeout(go,120);}requestAnimationFrame(go);})(" + std::to_wstring(targetY) + L");";
                                     sender->ExecuteScript(js.c_str(), nullptr);
+                                } else {
+                                    scrollY_ = 0;
                                 }
                                 LPWSTR uri = nullptr;
                                 if (SUCCEEDED(sender->get_Source(&uri)) && uri) {
@@ -297,6 +301,9 @@ void Tab::EnsureWebView(
                         L"if(Math.abs(dx)>Math.abs(dy)&&Math.abs(dx)>10){gx=Math.max(-160,Math.min(160,dx*0.6));el.style.transition='none';el.style.transform='translate3d('+gx+'px,0,0)';}"
                         L"else if(window.scrollY===0&&dy>10){gy=Math.min(150,dy*0.5);el.style.transition='none';el.style.transform='translate3d(0,'+gy+'px,0)';}},{passive:true});"
                         L"window.addEventListener('touchend',function(){if(gx!==0||gy!==0)gSnap();},{passive:true});"
+                        L"var __syT=null;function __sySend(){if(window.chrome&&window.chrome.webview)window.chrome.webview.postMessage('scrollY:'+Math.round(window.scrollY));}"
+                        L"window.addEventListener('scroll',function(){clearTimeout(__syT);__syT=setTimeout(__sySend,250);},{passive:true});"
+                        L"window.addEventListener('pagehide',__sySend,{passive:true});"
                         L"})();",
                         nullptr
                     );
@@ -307,7 +314,41 @@ void Tab::EnsureWebView(
                         MakeCallback<ICoreWebView2WebMessageReceivedEventHandler>(
                             [this, parentHwnd](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
                                 LPWSTR raw = nullptr;
-                                if (SUCCEEDED(args->TryGetWebMessageAsString(&raw)) && raw) {
+                                if (FAILED(args->TryGetWebMessageAsString(&raw)) || !raw) {
+                                    LPWSTR jsonRaw = nullptr;
+                                    if (SUCCEEDED(args->get_WebMessageAsJson(&jsonRaw)) && jsonRaw) {
+                                        std::wstring json(jsonRaw);
+                                        CoTaskMemFree(jsonRaw);
+                                        if (json.find(L"\"save_name\"") != std::wstring::npos) {
+                                            size_t vp = json.find(L"\"value\"");
+                                            if (vp != std::wstring::npos) {
+                                                size_t col = json.find(L':', vp);
+                                                size_t q1 = (col != std::wstring::npos) ? json.find(L'"', col + 1) : std::wstring::npos;
+                                                if (q1 != std::wstring::npos) {
+                                                    std::wstring val;
+                                                    for (size_t i = q1 + 1; i < json.size(); ++i) {
+                                                        if (json[i] == L'\\' && i + 1 < json.size()) {
+                                                            wchar_t nx = json[++i];
+                                                            if (nx == L'n') val += L'\n';
+                                                            else if (nx == L'r') val += L'\r';
+                                                            else if (nx == L't') val += L'\t';
+                                                            else val += nx;
+                                                        } else if (json[i] == L'"') {
+                                                            break;
+                                                        } else {
+                                                            val += json[i];
+                                                        }
+                                                    }
+                                                    Settings::SetUserName(val);
+                                                    Settings::Save();
+                                                    PostMessageW(parentHwnd, WM_APP + 11, 0, 0);
+                                                }
+                                            }
+                                        }
+                                    }
+                                    return S_OK;
+                                }
+                                if (raw) {
                                     std::wstring msg(raw);
                                     CoTaskMemFree(raw);
                                     if (msg == L"engine:google") Settings::SetSearchEngine(Settings::SearchEngine::Google);
@@ -323,14 +364,26 @@ void Tab::EnsureWebView(
                                         Settings::Save();
                                         SendMessageW(parentHwnd, WM_APP + 10, 0, 0);
                                         return S_OK;
+                                    } else if (msg.rfind(L"accent:", 0) == 0) {
+                                        Settings::SetAccentColorHex(msg.substr(7));
+                                        Settings::Save();
+                                        SendMessageW(parentHwnd, WM_APP + 10, 0, 0);
+                                        return S_OK;
                                     } else if (msg == L"adblock:on") Settings::SetAdBlockEnabled(true);
                                     else if (msg == L"adblock:off") Settings::SetAdBlockEnabled(false);
                                     else if (msg == L"startup:newtab") Settings::SetStartupMode(Settings::StartupMode::NewTab);
                                     else if (msg == L"startup:continue") Settings::SetStartupMode(Settings::StartupMode::ContinueSession);
                                     else if (msg == L"startup:url") Settings::SetStartupMode(Settings::StartupMode::SpecificUrl);
                                     else if (msg.rfind(L"startupUrl:", 0) == 0) Settings::SetStartupUrl(msg.substr(11));
-                                    else if (msg.rfind(L"userName:", 0) == 0) Settings::SetUserName(msg.substr(9));
-                                    else if (msg.rfind(L"shortcut:", 0) == 0) {
+                                    else if (msg.rfind(L"userName:", 0) == 0) {
+                                        Settings::SetUserName(msg.substr(9));
+                                        Settings::Save();
+                                        PostMessageW(parentHwnd, WM_APP + 11, 0, 0);
+                                        return S_OK;
+                                    } else if (msg.rfind(L"scrollY:", 0) == 0) {
+                                        scrollY_ = static_cast<int>(wcstol(msg.substr(8).c_str(), nullptr, 10));
+                                        return S_OK;
+                                    } else if (msg.rfind(L"shortcut:", 0) == 0) {
                                         std::wstring rest = msg.substr(9);
                                         size_t eq = rest.find(L'=');
                                         if (eq != std::wstring::npos) {
@@ -354,6 +407,11 @@ void Tab::EnsureWebView(
                                         return S_OK;
                                     } else if (msg == L"clear-history") {
                                         Storage::ClearHistory();
+                                        return S_OK;
+                                    } else if (msg == L"clear-browsing-data") {
+                                        Storage::ClearHistory();
+                                        ClearBrowsingData();
+                                        PostMessageW(parentHwnd, WM_APP + 12, 0, 0);
                                         return S_OK;
                                     } else if (msg == L"nav:back") {
                                         GoBack();
@@ -483,25 +541,27 @@ void Tab::EnsureWebView(
                                 args->put_Handled(TRUE);
                                 POINT pt = {};
                                 GetCursorPos(&pt);
-                                HMENU menu = CreatePopupMenu();
-                                AppendMenuW(menu, CanGoBack() ? MF_STRING : (MF_STRING | MF_GRAYED), 1, L"Back");
-                                AppendMenuW(menu, CanGoForward() ? MF_STRING : (MF_STRING | MF_GRAYED), 2, L"Forward");
-                                AppendMenuW(menu, MF_STRING, 3, L"Reload");
-                                AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-                                AppendMenuW(menu, MF_STRING, 4, L"Copy");
-                                AppendMenuW(menu, MF_STRING, 5, L"Paste");
-                                AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-                                AppendMenuW(menu, MF_STRING, 6, L"Inspect Element");
+                                std::vector<ContextMenuItem> items;
+                                items.push_back({1, L"Back", false, false, {}, 0, false, !CanGoBack()});
+                                items.push_back({2, L"Forward", false, false, {}, 0, false, !CanGoForward()});
+                                items.push_back({3, L"Reload", false, false});
+                                items.push_back({0, L"", false, true});
+                                items.push_back({4, L"Copy", false, false});
+                                items.push_back({5, L"Paste", false, false});
+                                items.push_back({0, L"", false, true});
+                                items.push_back({6, L"Inspect Element", false, false});
 
-                                int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, parentHwnd, nullptr);
-                                DestroyMenu(menu);
-
-                                if (cmd == 1) GoBack();
-                                else if (cmd == 2) GoForward();
-                                else if (cmd == 3) Reload();
-                                else if (cmd == 4) webview_->ExecuteScript(L"document.execCommand('copy');", nullptr);
-                                else if (cmd == 5) webview_->ExecuteScript(L"document.execCommand('paste');", nullptr);
-                                else if (cmd == 6) webview_->OpenDevToolsWindow();
+                                float scale = GetDpiForWindow(parentHwnd) / 96.0f;
+                                if (scale <= 0.0f) scale = 1.0f;
+                                pageContextMenu_.Show(parentHwnd, pt.x, pt.y, scale, true, std::move(items), [this](int cmd) {
+                                    if (!webview_) return;
+                                    if (cmd == 1) GoBack();
+                                    else if (cmd == 2) GoForward();
+                                    else if (cmd == 3) Reload();
+                                    else if (cmd == 4) webview_->ExecuteScript(L"document.execCommand('copy');", nullptr);
+                                    else if (cmd == 5) webview_->ExecuteScript(L"document.execCommand('paste');", nullptr);
+                                    else if (cmd == 6) webview_->OpenDevToolsWindow();
+                                });
                                 return S_OK;
                             }
                         ).Get(),
@@ -742,15 +802,16 @@ void Tab::FindWithCount(const std::wstring& query, bool forward, std::function<v
         L"var q='" + escaped + L"';"
         L"var st=window.__sfState||(window.__sfState={q:'',idx:0,ranges:[],all:null,cur:null});"
         L"function clr(){if(st.all)st.all.clear();if(st.cur)st.cur.clear();st.ranges=[];}"
-        L"function vis(el){var cur=el;while(cur&&cur.nodeType===1){"
+        L"function vis(el){if(!el||el.nodeType!==1)return false;if(getComputedStyle(el).visibility!=='visible')return false;var cur=el;while(cur&&cur.nodeType===1){"
         L"var tag=cur.localName;if(tag==='script'||tag==='style'||tag==='noscript'||tag==='template'||tag==='head'||tag==='title')return false;"
         L"if(cur.hidden)return false;"
-        L"var cs=getComputedStyle(cur);if(cs.display==='none'||cs.visibility!=='visible'||cs.opacity==='0'||cs.contentVisibility==='hidden')return false;"
+        L"var cs=getComputedStyle(cur);if(cs.display==='none'||cs.opacity==='0'||cs.contentVisibility==='hidden')return false;"
         L"cur=cur.parentElement;}return true;}"
         L"if(st.q!==q){"
         L"clr();st.q=q;st.idx=0;"
-        L"var lq=q.toLowerCase(),w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,null),n;"
-        L"while((n=w.nextNode())){if(!n.nodeValue||!vis(n.parentElement))continue;"
+        L"var root=document.body||document.documentElement;"
+        L"var lq=q.toLowerCase(),w=root?document.createTreeWalker(root,NodeFilter.SHOW_TEXT,null):null,n;"
+        L"while(w&&(n=w.nextNode())){if(!n.nodeValue||!vis(n.parentElement))continue;"
         L"var lv=n.nodeValue.toLowerCase(),pos=0,idx;"
         L"while((idx=lv.indexOf(lq,pos))!==-1){try{var r=document.createRange();r.setStart(n,idx);r.setEnd(n,idx+q.length);"
         L"var rs=r.getClientRects(),ok=false;for(var i=0;i<rs.length;i++){if(rs[i].width>0||rs[i].height>0){ok=true;break;}}"
@@ -838,4 +899,45 @@ void Tab::Hibernate() {
     env_.Reset();
     isLoading_ = false;
     isHibernated_ = true;
+}
+
+void Tab::UpdateNewTabUserName(const std::wstring& name) {
+    if (!webview_) return;
+    if (url_ != L"about:blank" && !url_.empty()) return;
+    std::wstring escaped;
+    for (wchar_t c : name) {
+        if (c == L'\\' || c == L'\'') escaped += L'\\';
+        else if (c == L'\n' || c == L'\r') continue;
+        escaped += c;
+    }
+    std::wstring js = L"var u=document.querySelector('.username');if(u)u.innerText='" + escaped + L"';";
+    webview_->ExecuteScript(js.c_str(), nullptr);
+}
+
+void Tab::UpdateAccentColor(const std::wstring& hex) {
+    if (!webview_) return;
+    if (url_ == L"search://settings" || url_ == L"about:blank" || url_.empty()) {
+        std::wstring js = L"document.documentElement.style.setProperty('--accent','" + hex + L"');";
+        webview_->ExecuteScript(js.c_str(), nullptr);
+    }
+}
+
+void Tab::ClearBrowsingData() {
+    if (!webview_) return;
+    ComPtr<ICoreWebView2_13> wv13;
+    if (SUCCEEDED(webview_->QueryInterface(IID_ICoreWebView2_13, reinterpret_cast<void**>(wv13.GetAddressOf()))) && wv13) {
+        ComPtr<ICoreWebView2Profile> prof;
+        if (SUCCEEDED(wv13->get_Profile(&prof)) && prof) {
+            ComPtr<ICoreWebView2Profile2> prof2;
+            if (SUCCEEDED(prof->QueryInterface(IID_ICoreWebView2Profile2, reinterpret_cast<void**>(prof2.GetAddressOf()))) && prof2) {
+                prof2->ClearBrowsingData(
+                    COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE |
+                    COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES |
+                    COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY |
+                    COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_DOM_STORAGE,
+                    nullptr
+                );
+            }
+        }
+    }
 }

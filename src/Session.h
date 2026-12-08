@@ -2,6 +2,7 @@
 
 #include <string>
 #include <vector>
+#include <windows.h>
 
 namespace Session {
 
@@ -9,10 +10,14 @@ struct SavedTab {
     std::wstring url;
     std::wstring title;
     bool pinned = false;
+    int scrollY = 0;
+    std::wstring groupName;
+    COLORREF groupColor = RGB(96, 165, 250);
 };
 
 struct State {
     size_t activeIndex = 0;
+    bool cleanExit = true;
     std::vector<SavedTab> tabs;
 };
 

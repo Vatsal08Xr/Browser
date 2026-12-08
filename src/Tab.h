@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdint>
 #include <vector>
+#include "ContextMenuPopup.h"
 
 class Tab {
 public:
@@ -26,7 +27,14 @@ public:
     void Hibernate();
     void TouchActive();
     std::chrono::steady_clock::time_point LastActiveTime() const { return lastActiveTime_; }
+    std::chrono::steady_clock::time_point CreatedTime() const { return createdTime_; }
     void ToggleMute();
+
+    int ScrollY() const { return scrollY_; }
+    void SetPendingScrollY(int y) { pendingScrollY_ = y; scrollY_ = y; }
+    void UpdateNewTabUserName(const std::wstring& name);
+    void UpdateAccentColor(const std::wstring& hex);
+    void ClearBrowsingData();
 
     void SetTitle(const std::wstring& title) { title_ = title; }
     void SetUrl(const std::wstring& url) { url_ = url; }
@@ -84,7 +92,10 @@ private:
     bool isMuted_ = false;
     bool isHibernated_ = false;
     int pendingScrollY_ = -1;
+    int scrollY_ = 0;
     std::chrono::steady_clock::time_point lastActiveTime_ = std::chrono::steady_clock::now();
+    std::chrono::steady_clock::time_point createdTime_ = std::chrono::steady_clock::now();
+    ContextMenuPopup pageContextMenu_;
 
     std::vector<BYTE> faviconPixels_;
     UINT faviconW_ = 0;

@@ -132,8 +132,10 @@ LRESULT CALLBACK FindOverlay::EditProc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             return 0;
         }
         if (wParam == VK_RETURN) {
+            KillTimer(self->hwnd_, kDebounceTimerId);
             wchar_t buf[256] = {};
             GetWindowTextW(hwnd, buf, 256);
+            self->hasQuery_ = (buf[0] != L'\0');
             bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
             if (self->onFind_) self->onFind_(buf, !shift);
             return 0;

@@ -26,7 +26,10 @@ inline std::wstring GetHtml(bool dark) {
     const wchar_t* stCont = (sm == Settings::StartupMode::ContinueSession) ? L"checked" : L"";
     const wchar_t* stUrl  = (sm == Settings::StartupMode::SpecificUrl) ? L"checked" : L"";
 
+    std::wstring accent = Settings::GetAccentColorHex();
+
     std::wstring html = L"<!DOCTYPE html><html><head><meta charset='utf-8'><title>Settings</title><style>"
+        L":root{--accent:"; html += accent; html += L";}"
         L"*{box-sizing:border-box;margin:0;padding:0}"
         L"body{background:"; html += bgMain; html += L";color:"; html += fg;
         html += L";font-family:'Segoe UI Variable','Inter',sans-serif;font-weight:400;font-size:14px;height:100vh;display:flex;overflow:hidden;}"
@@ -54,12 +57,13 @@ inline std::wstring GetHtml(bool dark) {
         L"body.light .pill{color:#6E6E73;}"
         L"body.light .pill:hover,body.light .pill.active{background:#E5E5EA;color:#1D1D1F;}"
         L"body.light .card{background:#FFFFFF;border:1px solid #E5E5EA;}"
-        L"body.light .row{border-bottom-color:#E5E5EA;}"
+        L"body.light .row,body.light td,body.light th{border-bottom-color:#E5E5EA;}"
         L"body.light .sub,body.light .sec{color:#6E6E73;}"
         L"body.light select,body.light input[type=text]{background:#FFFFFF;color:#1D1D1F;border-color:#D1D1D6;}"
-        L"input[type=text]:focus{border-color:#3b82f6;}"
+        L"body.light kbd{background:#F0F0F5;border-color:#D1D1D6;color:#1D1D1F;}"
+        L"input[type=text]:focus{border-color:var(--accent);}"
         L"input[type=radio]{appearance:none;-webkit-appearance:none;width:18px;height:18px;border-radius:50%;border:1.5px solid #666;background:transparent;cursor:pointer;position:relative;flex-shrink:0;transition:border-color .15s,background .15s;}"
-        L"input[type=radio]:checked{border-color:#3b82f6;background:#3b82f6;}"
+        L"input[type=radio]:checked{border-color:var(--accent);background:var(--accent);}"
         L"input[type=radio]:checked:after{content:'';position:absolute;top:4px;left:4px;width:7px;height:7px;border-radius:50%;background:#fff;}"
         L"button{padding:8px 16px;border-radius:8px;border:none;background:"; html += btnBg;
         html += L";color:"; html += fg; html += L";cursor:pointer;font-size:13px;font-weight:500;transition:opacity .15s;}"
@@ -68,9 +72,19 @@ inline std::wstring GetHtml(bool dark) {
         L".sw input{opacity:0;width:0;height:0;}"
         L".sl{position:absolute;inset:0;background:#3f3f46;border-radius:22px;cursor:pointer;transition:background .2s;}"
         L".sl:before{content:'';position:absolute;height:16px;width:16px;left:3px;bottom:3px;background:#fff;border-radius:50%;transition:transform .2s;}"
-        L".sw input:checked+.sl{background:#3b82f6;}"
+        L".sw input:checked+.sl{background:var(--accent);}"
         L".sw input:checked+.sl:before{transform:translateX(18px);}"
-        L".toast{position:fixed;bottom:24px;right:28px;background:#3b82f6;color:#fff;padding:8px 16px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;}"
+        L".dots{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}"
+        L".dot{width:22px;height:22px;border-radius:50%;cursor:pointer;border:2px solid transparent;transition:transform .15s,border-color .15s;}"
+        L".dot:hover{transform:scale(1.12);}"
+        L".dot.active{border-color:#fff;box-shadow:0 0 0 2px var(--accent);}"
+        L"body.light .dot.active{border-color:#1D1D1F;}"
+        L"table{width:100%;border-collapse:collapse;}"
+        L"th{text-align:left;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.6px;color:"; html += muted; html += L";padding:12px 20px;border-bottom:1px solid "; html += border; html += L";}"
+        L"td{padding:13px 20px;border-bottom:1px solid "; html += border; html += L";vertical-align:middle;}"
+        L"tr:last-child td{border-bottom:none;}"
+        L"kbd{display:inline-block;padding:4px 10px;border-radius:6px;background:#262626;border:1px solid #383838;font-family:'Segoe UI Variable',monospace;font-size:12px;}"
+        L".toast{position:fixed;bottom:24px;right:28px;background:var(--accent);color:#fff;padding:10px 18px;border-radius:8px;font-size:13px;font-weight:500;opacity:0;transition:opacity .2s;pointer-events:none;}"
         L"</style></head><body class='"; html += (Settings::IsDarkMode() ? L"" : L"light"); html += L"'>"
         L"<div class='side'>"
         L"<div class='pill active' onclick=\"show('general',this)\">General</div>"
@@ -100,7 +114,24 @@ inline std::wstring GetHtml(bool dark) {
         L"<div class='card'><div class='row'>"
         L"<div><div class='lbl'>Dark Mode</div><div class='sub'>Deep black sidebar and dark internal pages</div></div>"
         L"<label class='sw'><input type='checkbox' "; html += chkDark; html += L" onchange=\"document.body.classList.toggle('light',!this.checked);post(this.checked?'theme:dark':'theme:light')\"><span class='sl'></span></label>"
-        L"</div></div></div>"
+        L"</div><div class='row'>"
+        L"<div><div class='lbl'>Accent Color</div><div class='sub'>Used for active tab indicator, Omnibox focus ring, and toggles</div></div>"
+        L"<div class='dots'>";
+
+    static const wchar_t* kAccentPalette[] = {
+        L"#3B82F6", L"#60A5FA", L"#A78BFA", L"#F472B6",
+        L"#F87171", L"#FB923C", L"#FBBF24", L"#34D399"
+    };
+    for (const wchar_t* hex : kAccentPalette) {
+        std::wstring h(hex);
+        bool isActive = (_wcsicmp(h.c_str(), accent.c_str()) == 0);
+        html += L"<div class='dot";
+        if (isActive) html += L" active";
+        html += L"' style='background:" + h + L"' onclick=\"setAccent('" + h + L"',this)\"></div>";
+    }
+
+    html +=
+        L"</div></div></div></div>"
 
         L"<div id='tabs' class='pane'><h1>Tabs</h1>"
         L"<div class='card'><div class='row'>"
@@ -134,30 +165,47 @@ inline std::wstring GetHtml(bool dark) {
         L"<div><div class='lbl'>Ad &amp; Tracker Blocker</div><div class='sub'>Block known ad networks at the network level</div></div>"
         L"<label class='sw'><input type='checkbox' "; html += chkAd; html += L" onchange=\"post(this.checked?'adblock:on':'adblock:off')\"><span class='sl'></span></label>"
         L"</div><div class='row'>"
-        L"<div><div class='lbl'>Clear Browsing Data</div><div class='sub'>Remove all saved history entries</div></div>"
-        L"<button onclick=\"post('clear-history')\">Clear History</button>"
+        L"<div><div class='lbl'>Clear Browsing Data</div><div class='sub'>Clear saved history, cache, and cookies</div></div>"
+        L"<button onclick=\"clearBrowsingData()\">Clear Browsing Data</button>"
         L"</div></div></div>"
 
         L"<div id='shortcuts' class='pane'><h1>Keyboard Shortcuts</h1>"
-        L"<div class='lbl'>Click a shortcut to rebind</div>"
-        L"<div class='card'>";
+        L"<div class='card'><table>"
+        L"<thead><tr><th>Action</th><th>Shortcut</th><th style='text-align:right;'>Rebind</th></tr></thead><tbody>";
 
     for (const auto& s : Settings::GetShortcuts()) {
-        html += L"<div class='row'><span>" + s.label + L"</span>"
-                L"<button class='btn' onclick=\"rebind(this,'" + s.action + L"')\">" + s.keys + L"</button></div>";
+        html += L"<tr><td><div class='lbl'>" + s.label + L"</div></td>"
+                L"<td><kbd>" + s.keys + L"</kbd></td>"
+                L"<td style='text-align:right;'><button class='btn' onclick=\"rebind(this,'" + s.action + L"')\">Edit</button></td></tr>";
     }
 
     html +=
-        L"</div></div>"
-        L"</div></div></div>"
-
+        L"</tbody></table></div></div>"
         L"</div></div><div id='st' class='toast'>Saved</div>"
         L"<script>"
-        L"function rebind(btn,act){btn.textContent='Press keys...';function onKey(e){e.preventDefault();if(['Control','Shift','Alt','Meta'].includes(e.key))return;var p=[];if(e.ctrlKey)p.push('Ctrl');if(e.shiftKey)p.push('Shift');if(e.altKey)p.push('Alt');p.push(e.key.length===1?e.key.toUpperCase():e.key);var c=p.join('+');btn.textContent=c;document.removeEventListener('keydown',onKey,true);post('shortcut:'+act+'='+c);}document.addEventListener('keydown',onKey,true);}"
+        L"function showToast(msg){var s=document.getElementById('st');s.textContent=msg||'Saved';s.style.opacity=1;clearTimeout(window.__tId);window.__tId=setTimeout(()=>s.style.opacity=0,1800);}"
+        L"function setAccent(hex,el){document.documentElement.style.setProperty('--accent',hex);document.querySelectorAll('.dot').forEach(d=>d.classList.remove('active'));el.classList.add('active');post('accent:'+hex);}"
+        L"function clearBrowsingData(){window.chrome.webview.postMessage('clear-browsing-data');showToast('Browsing data cleared');}"
+        L"function rebind(btn,act){"
+        L"var kbd=btn.closest('tr').querySelector('kbd');"
+        L"var prev=kbd.textContent;"
+        L"btn.textContent='Press keys...';"
+        L"function onKey(e){"
+        L"e.preventDefault();e.stopPropagation();"
+        L"if(['Control','Shift','Alt','Meta'].includes(e.key))return;"
+        L"if(e.key==='Escape'&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){kbd.textContent=prev;btn.textContent='Edit';document.removeEventListener('keydown',onKey,true);return;}"
+        L"var p=[];if(e.ctrlKey)p.push('Ctrl');if(e.shiftKey)p.push('Shift');if(e.altKey)p.push('Alt');"
+        L"var k=e.key===' '?'Space':(e.key.length===1?e.key.toUpperCase():e.key);"
+        L"p.push(k);var c=p.join('+');kbd.textContent=c;btn.textContent='Edit';"
+        L"document.removeEventListener('keydown',onKey,true);"
+        L"post('shortcut:'+act+'='+c);"
+        L"}"
+        L"document.addEventListener('keydown',onKey,true);"
+        L"}"
         L"function show(id,el){document.querySelectorAll('.pane').forEach(p=>p.classList.remove('active'));"
         L"document.querySelectorAll('.pill').forEach(n=>n.classList.remove('active'));"
         L"document.getElementById(id).classList.add('active');el.classList.add('active');}"
-        L"function post(m){window.chrome.webview.postMessage(m);var s=document.getElementById('st');s.style.opacity=1;setTimeout(()=>s.style.opacity=0,1400);}"
+        L"function post(m){window.chrome.webview.postMessage(m);showToast('Saved');}"
         L"</script></body></html>";
     return html;
 }

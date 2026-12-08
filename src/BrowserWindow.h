@@ -7,6 +7,8 @@
 #include <dwrite.h>
 #include <memory>
 #include <vector>
+#include <array>
+#include <chrono>
 #include <unordered_map>
 #include <cstdint>
 #include "Tab.h"
@@ -62,20 +64,28 @@ private:
     void UpdateOmniboxText();
     void ApplyTheme();
     void UpdateTheme();
-    void SaveSession();
+    void SaveSession(bool cleanExit = false);
     void RestoreStartupTabs();
+    void OpenSplitView(size_t leftIndex);
+    void CloseSplitView();
+    void UpdateWebViewBounds();
+    Tab* FindTabById(uint64_t id) const;
+    int FindTabIndexById(uint64_t id) const;
+    RECT GetSplitDividerRect() const;
     void SwitchProfile(const std::wstring& name);
     void ShowProfileMenu();
     void SwitchWorkspace(const std::wstring& name);
     void ShowWorkspaceMenu();
 
     RECT GetWebViewBounds() const;
+    int GetBookmarksBarTop() const;
+    int GetWorkspaceTop() const;
+    int GetTabListTopLayout() const;
     int TabIndexAt(int x, int y) const;
     bool IsCloseButtonAt(int x, int y, size_t tabIndex) const;
 
     HWND hwnd_ = nullptr;
     HWND omnibox_ = nullptr;
-    HWND findBox_ = nullptr;
     HWND cmdBox_ = nullptr;
     HFONT uiFont_ = nullptr;
     HBRUSH omniboxBrush_ = nullptr;
@@ -99,18 +109,36 @@ private:
     int pressedNavBtn_ = -1;
     int hoveredBottomBtn_ = -1; // 0=Bookmarks, 1=Settings
     bool bookmarksPanelOpen_ = false;
+    bool bookmarksBarVisible_ = false;
+    std::vector<std::wstring> closedTabs_;
     int hoveredPopupItem_ = -1;
     int draggingTabIndex_ = -1;
     int dragStartY_ = 0;
     int dragCurrentY_ = 0;
     bool isDragging_ = false;
     bool isResizingSidebar_ = false;
-    bool findOpen_ = false;
     bool cmdPaletteOpen_ = false;
     int cmdSelectedIndex_ = 0;
     std::vector<std::pair<int, std::wstring>> cmdFiltered_;
 
-    std::vector<float> tabHoverAlpha_;
+    struct AnimState {
+        float value = 0.0f;
+        float start = 0.0f;
+        float target = 0.0f;
+        std::chrono::steady_clock::time_point startTime = std::chrono::steady_clock::now();
+        bool active = false;
+    };
+    std::unordered_map<uint64_t, AnimState> tabHoverAnim_;
+    std::array<AnimState, 4> navBtnAnim_{};
+    std::array<AnimState, 3> bottomBtnAnim_{};
+    bool trackingMouseLeave_ = false;
+
+    bool splitViewActive_ = false;
+    uint64_t splitLeftId_ = 0;
+    uint64_t splitRightId_ = 0;
+    float splitRatio_ = 0.5f;
+    bool isDraggingSplitDivider_ = false;
+    bool hoveredSplitDivider_ = false;
     std::vector<Storage::Entry> autocompleteItems_;
     int autocompleteIndex_ = -1;
 

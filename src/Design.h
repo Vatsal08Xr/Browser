@@ -46,7 +46,10 @@ inline bool IsSystemDarkMode() {
 }
 
 inline const Theme& CurrentTheme() {
-    return IsSystemDarkMode() ? DarkTheme : LightTheme;
+    static Theme activeTheme = DarkTheme;
+    activeTheme = IsSystemDarkMode() ? DarkTheme : LightTheme;
+    activeTheme.accent = Settings::GetAccentColor();
+    return activeTheme;
 }
 
 } // namespace Design

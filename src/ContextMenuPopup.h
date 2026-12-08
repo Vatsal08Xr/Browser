@@ -16,6 +16,7 @@ struct ContextMenuItem {
     std::vector<COLORREF> colorDots;
     COLORREF selectedColor = 0;
     bool hasDelete = false;
+    bool disabled = false;
 };
 
 class ContextMenuPopup {
@@ -33,6 +34,7 @@ public:
     bool IsOpen() const { return hwnd_ != nullptr && IsWindowVisible(hwnd_); }
     bool WasJustClosed() const { return GetTickCount() - lastCloseTick_ < 250; }
     void SetKeepOpenOnBlur(bool keep) { keepOpenOnBlur_ = keep; }
+    void SetOnClose(std::function<void()> cb) { onClose_ = std::move(cb); }
 
 private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -51,6 +53,7 @@ private:
     std::function<void(COLORREF)> onSelectColor_;
     std::function<void(int)> onDelete_;
     std::function<void(int, int, int)> onRightClick_;
+    std::function<void()> onClose_;
     DWORD lastCloseTick_ = 0;
     bool keepOpenOnBlur_ = false;
 

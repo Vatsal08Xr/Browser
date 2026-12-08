@@ -16,6 +16,7 @@ bool g_adBlockEnabled = true;
 StartupMode g_startupMode = StartupMode::NewTab;
 std::wstring g_startupUrl = L"https://duckduckgo.com";
 std::wstring g_userName = L"User";
+COLORREF g_accentColor = RGB(59, 130, 246);
 int g_winX = CW_USEDEFAULT;
 int g_winY = CW_USEDEFAULT;
 int g_winW = 1280;
@@ -100,6 +101,23 @@ void SetStartupUrl(const std::wstring& url) { g_startupUrl = url; }
 
 const std::wstring& GetUserName() { return g_userName; }
 void SetUserName(const std::wstring& name) { g_userName = name.empty() ? L"User" : name; }
+
+COLORREF GetAccentColor() { return g_accentColor; }
+void SetAccentColor(COLORREF color) { g_accentColor = color; }
+
+std::wstring GetAccentColorHex() {
+    wchar_t buf[16];
+    swprintf_s(buf, L"#%02X%02X%02X", GetRValue(g_accentColor), GetGValue(g_accentColor), GetBValue(g_accentColor));
+    return buf;
+}
+
+void SetAccentColorHex(const std::wstring& hex) {
+    if (hex.empty()) return;
+    const wchar_t* p = (hex[0] == L'#') ? (hex.c_str() + 1) : hex.c_str();
+    if (wcslen(p) != 6) return;
+    unsigned long rgb = wcstoul(p, nullptr, 16);
+    g_accentColor = RGB((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
+}
 
 void GetWindowState(int& x, int& y, int& w, int& h, bool& maximized) {
     x = g_winX; y = g_winY; w = g_winW; h = g_winH; maximized = g_winMax;
@@ -205,6 +223,7 @@ void Load() {
         g_startupMode = StartupMode::NewTab;
         g_startupUrl = L"https://duckduckgo.com";
         g_userName = L"User";
+        g_accentColor = RGB(59, 130, 246);
         g_hibernateMinutes = 30;
         g_workspacesEnabled = true;
         return;
@@ -271,6 +290,17 @@ void Load() {
             }
         }
     }
+    {
+        size_t aPos = json.find("\"accentColor\"");
+        if (aPos != std::string::npos) {
+            size_t q1 = json.find('"', json.find(':', aPos) + 1);
+            size_t q2 = (q1 != std::string::npos) ? json.find('"', q1 + 1) : std::string::npos;
+            if (q1 != std::string::npos && q2 != std::string::npos) {
+                std::string u8 = json.substr(q1 + 1, q2 - q1 - 1);
+                SetAccentColorHex(Utf8ToWideLocal(u8));
+            }
+        }
+    }
 
     for (auto& s : GetShortcutsMutable()) {
         std::string key = "\"shortcut_" + WideToUtf8(s.action) + "\"";
@@ -303,6 +333,7 @@ bool Save() {
          << "  \"startupMode\": \"" << modeStr << "\",\n"
          << "  \"startupUrl\": \"" << WideToUtf8(g_startupUrl) << "\",\n"
          << "  \"userName\": \"" << WideToUtf8(g_userName) << "\",\n"
+         << "  \"accentColor\": \"" << WideToUtf8(GetAccentColorHex()) << "\",\n"
          << "  \"winX\": " << g_winX << ",\n"
          << "  \"winY\": " << g_winY << ",\n"
          << "  \"winW\": " << g_winW << ",\n"
@@ -320,13 +351,17 @@ bool Save() {
 namespace {
 std::vector<ShortcutBinding>& GetShortcutsMutable() {
     static std::vector<ShortcutBinding> shortcuts = {
-        { L"new_tab",        L"New Tab",          L"Ctrl+T" },
-        { L"close_tab",      L"Close Tab",        L"Ctrl+W" },
-        { L"focus_omnibox",  L"Focus Address Bar",L"Ctrl+L" },
-        { L"reload",         L"Reload Page",      L"Ctrl+R" },
-        { L"toggle_sidebar", L"Toggle Sidebar",   L"Ctrl+S" },
-        { L"find",           L"Find in Page",     L"Ctrl+F" },
-        { L"cmd_palette",    L"Command Palette",  L"Ctrl+Shift+P" }
+        { L"new_tab",          L"New Tab",            L"Ctrl+T" },
+        { L"close_tab",        L"Close Tab",          L"Ctrl+W" },
+        { L"focus_omnibox",    L"Focus Address Bar",  L"Ctrl+L" },
+        { L"reload",           L"Reload Page",        L"Ctrl+R" },
+        { L"toggle_sidebar",   L"Toggle Sidebar",     L"Ctrl+S" },
+        { L"find",             L"Find in Page",       L"Ctrl+F" },
+        { L"cmd_palette",      L"Command Palette",    L"Ctrl+Shift+P" },
+        { L"bookmark",         L"Bookmark Page",      L"Ctrl+D" },
+        { L"history",          L"Open History",       L"Ctrl+H" },
+        { L"settings",         L"Open Settings",      L"Ctrl+," },
+        { L"toggle_bookmarks", L"Toggle Bookmarks",   L"Ctrl+Shift+B" }
     };
     return shortcuts;
 }
@@ -357,7 +392,31 @@ bool MatchesShortcut(const std::wstring& action, UINT vk, bool ctrl, bool shift,
         std::wstring keyPart = (pos == std::wstring::npos) ? s.keys : s.keys.substr(pos + 1);
         if (keyPart.size() == 1) {
             wchar_t ch = static_cast<wchar_t>(towupper(keyPart[0]));
+            if (ch == L',') return vk == VK_OEM_COMMA;
+            if (ch == L'.') return vk == VK_OEM_PERIOD;
+            if (ch == L'/') return vk == VK_OEM_2;
+            if (ch == L'-') return vk == VK_OEM_MINUS;
+            if (ch == L'=') return vk == VK_OEM_PLUS;
+            if (ch == L';') return vk == VK_OEM_1;
+            if (ch == L'[') return vk == VK_OEM_4;
+            if (ch == L']') return vk == VK_OEM_6;
+            if (ch == L'\\') return vk == VK_OEM_5;
+            if (ch == L' ') return vk == VK_SPACE;
             return vk == static_cast<UINT>(ch);
+        }
+        if (keyPart == L"Space" || keyPart == L" ") return vk == VK_SPACE;
+        if (keyPart == L"Tab") return vk == VK_TAB;
+        if (keyPart == L"Enter") return vk == VK_RETURN;
+        if (keyPart == L"Escape" || keyPart == L"Esc") return vk == VK_ESCAPE;
+        if (keyPart == L"Backspace") return vk == VK_BACK;
+        if (keyPart == L"Delete") return vk == VK_DELETE;
+        if (keyPart == L"ArrowLeft" || keyPart == L"Left") return vk == VK_LEFT;
+        if (keyPart == L"ArrowRight" || keyPart == L"Right") return vk == VK_RIGHT;
+        if (keyPart == L"ArrowUp" || keyPart == L"Up") return vk == VK_UP;
+        if (keyPart == L"ArrowDown" || keyPart == L"Down") return vk == VK_DOWN;
+        if (keyPart.size() >= 2 && (keyPart[0] == L'F' || keyPart[0] == L'f')) {
+            int fnum = _wtoi(keyPart.c_str() + 1);
+            if (fnum >= 1 && fnum <= 12) return vk == static_cast<UINT>(VK_F1 + fnum - 1);
         }
         return false;
     }

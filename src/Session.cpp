@@ -110,11 +110,17 @@ bool SaveToPath(const std::wstring& path, const State& state) {
     std::ofstream file(utf8Path, std::ios::binary | std::ios::trunc);
     if (!file.is_open()) return false;
 
-    file << "{\n  \"activeIndex\": " << state.activeIndex << ",\n  \"tabs\": [\n";
+    file << "{\n  \"activeIndex\": " << state.activeIndex
+         << ",\n  \"cleanExit\": " << (state.cleanExit ? "true" : "false")
+         << ",\n  \"tabs\": [\n";
     for (size_t i = 0; i < state.tabs.size(); ++i) {
-        file << "    { \"url\": \"" << EscapeJson(WideToUtf8(state.tabs[i].url))
-             << "\", \"title\": \"" << EscapeJson(WideToUtf8(state.tabs[i].title))
-             << "\", \"pinned\": " << (state.tabs[i].pinned ? "true" : "false") << " }";
+        const auto& t = state.tabs[i];
+        file << "    { \"url\": \"" << EscapeJson(WideToUtf8(t.url))
+             << "\", \"title\": \"" << EscapeJson(WideToUtf8(t.title))
+             << "\", \"pinned\": " << (t.pinned ? "true" : "false")
+             << ", \"scrollY\": " << t.scrollY
+             << ", \"groupName\": \"" << EscapeJson(WideToUtf8(t.groupName)) << "\""
+             << ", \"groupColor\": " << static_cast<unsigned long>(t.groupColor) << " }";
         if (i + 1 < state.tabs.size()) file << ",";
         file << "\n";
     }
@@ -173,6 +179,12 @@ bool LoadFromPath(const std::wstring& path, State& outState) {
         }
     }
 
+    if (json.find("\"cleanExit\": false") != std::string::npos) {
+        outState.cleanExit = false;
+    } else {
+        outState.cleanExit = true;
+    }
+
     size_t tabsPos = json.find("\"tabs\"");
     if (tabsPos == std::string::npos) return false;
 
@@ -211,6 +223,28 @@ bool LoadFromPath(const std::wstring& path, State& outState) {
 
         if (obj.find("\"pinned\": true") != std::string::npos) {
             tab.pinned = true;
+        }
+        size_t syKey = obj.find("\"scrollY\"");
+        if (syKey != std::string::npos) {
+            size_t colon = obj.find(':', syKey);
+            if (colon != std::string::npos) {
+                tab.scrollY = static_cast<int>(std::strtol(obj.c_str() + colon + 1, nullptr, 10));
+            }
+        }
+        size_t gnKey = obj.find("\"groupName\"");
+        if (gnKey != std::string::npos) {
+            size_t p = obj.find(':', gnKey);
+            std::string val;
+            if (p != std::string::npos && ReadJsonString(obj, ++p, val)) {
+                tab.groupName = Utf8ToWide(val);
+            }
+        }
+        size_t gcKey = obj.find("\"groupColor\"");
+        if (gcKey != std::string::npos) {
+            size_t colon = obj.find(':', gcKey);
+            if (colon != std::string::npos) {
+                tab.groupColor = static_cast<COLORREF>(std::strtoul(obj.c_str() + colon + 1, nullptr, 10));
+            }
         }
         if (!tab.url.empty()) {
             outState.tabs.push_back(std::move(tab));
