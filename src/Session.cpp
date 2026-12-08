@@ -259,4 +259,37 @@ bool LoadFromPath(const std::wstring& path, State& outState) {
     return true;
 }
 
+bool SaveClosedTabs(const std::vector<std::wstring>& urls) {
+    std::wstring path = Settings::GetProfileDir() + L"\\closed_tabs.json";
+    std::ofstream file(WideToUtf8(path), std::ios::binary | std::ios::trunc);
+    if (!file.is_open()) return false;
+    file << "[\n";
+    for (size_t i = 0; i < urls.size(); ++i) {
+        file << "  \"" << EscapeJson(WideToUtf8(urls[i])) << "\"";
+        if (i + 1 < urls.size()) file << ",";
+        file << "\n";
+    }
+    file << "]\n";
+    return true;
+}
+
+bool LoadClosedTabs(std::vector<std::wstring>& outUrls) {
+    outUrls.clear();
+    std::wstring path = Settings::GetProfileDir() + L"\\closed_tabs.json";
+    std::ifstream file(WideToUtf8(path), std::ios::binary);
+    if (!file.is_open()) return false;
+    std::ostringstream ss;
+    ss << file.rdbuf();
+    std::string json = ss.str();
+    size_t pos = json.find('[');
+    if (pos == std::string::npos) return false;
+    ++pos;
+    while (pos < json.size()) {
+        std::string val;
+        if (!ReadJsonString(json, pos, val)) break;
+        if (!val.empty()) outUrls.push_back(Utf8ToWide(val));
+    }
+    return true;
+}
+
 } // namespace Session

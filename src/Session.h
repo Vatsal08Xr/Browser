@@ -28,5 +28,7 @@ bool SaveWorkspace(const std::wstring& name, const State& state);
 bool LoadWorkspace(const std::wstring& name, State& outState);
 bool DeleteWorkspace(const std::wstring& name);
 std::vector<std::wstring> ListWorkspaces();
+bool SaveClosedTabs(const std::vector<std::wstring>& urls);
+bool LoadClosedTabs(std::vector<std::wstring>& outUrls);
 
 } // namespace Session

@@ -60,6 +60,7 @@ private:
     void CloseTab(size_t index);
     void SwitchToTab(size_t index);
     void ToggleSidebar();
+    void ToggleBookmarkPopup();
     void FocusOmnibox();
     void UpdateOmniboxText();
     void ApplyTheme();
@@ -109,7 +110,6 @@ private:
     int pressedNavBtn_ = -1;
     int hoveredBottomBtn_ = -1; // 0=Bookmarks, 1=Settings
     bool bookmarksPanelOpen_ = false;
-    bool bookmarksBarVisible_ = false;
     std::vector<std::wstring> closedTabs_;
     int hoveredPopupItem_ = -1;
     int draggingTabIndex_ = -1;

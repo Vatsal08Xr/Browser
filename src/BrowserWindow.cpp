@@ -590,11 +590,17 @@ void BrowserWindow::OnCreate() {
     }
     SetTimer(hwnd_, kHibernateTimerId, 60000, nullptr);
     SetTimer(hwnd_, kSessionSaveTimerId, 5000, nullptr);
+    Session::LoadClosedTabs(closedTabs_);
     RestoreStartupTabs();
 }
 
 void BrowserWindow::RestoreStartupTabs() {
     auto mode = Settings::GetStartupMode();
+    if (mode == Settings::StartupMode::SpecificUrl && !Settings::GetStartupUrl().empty()) {
+        CreateTab(Omnibox::ResolveInput(Settings::GetStartupUrl()), true);
+        SaveSession(false);
+        return;
+    }
     Session::State saved;
     bool hasSaved = Session::Load(saved) && !saved.tabs.empty();
     if (hasSaved && (!saved.cleanExit || mode == Settings::StartupMode::ContinueSession)) {
@@ -611,8 +617,6 @@ void BrowserWindow::RestoreStartupTabs() {
             toastText_ = L"Session Restored";
             SetTimer(hwnd_, kToastTimerId, 2200, nullptr);
         }
-    } else if (mode == Settings::StartupMode::SpecificUrl && !Settings::GetStartupUrl().empty()) {
-        CreateTab(Omnibox::ResolveInput(Settings::GetStartupUrl()), true);
     } else {
         CreateTab(L"about:blank", true);
         Session::State initState;
@@ -638,6 +642,7 @@ void BrowserWindow::SwitchProfile(const std::wstring& name) {
     Storage::LoadBookmarks();
     Storage::LoadHistory();
     Storage::LoadDownloads();
+    Session::LoadClosedTabs(closedTabs_);
 
     ApplyTheme();
     RestoreStartupTabs();
@@ -897,6 +902,7 @@ void BrowserWindow::CloseTab(size_t index) {
     const std::wstring& closedUrl = tabs_[index]->Url();
     if (!closedUrl.empty() && closedUrl != L"about:blank") {
         closedTabs_.push_back(closedUrl);
+        Session::SaveClosedTabs(closedTabs_);
     }
     tabHoverAnim_.erase(closedId);
     tabs_.erase(tabs_.begin() + index);
@@ -1167,15 +1173,11 @@ int BrowserWindow::GetBookmarksBarTop() const {
 }
 
 int BrowserWindow::GetWorkspaceTop() const {
-    return bookmarksBarVisible_ ? (GetBookmarksBarTop() + 30) : kWorkspaceTop;
+    return kWorkspaceTop;
 }
 
 int BrowserWindow::GetTabListTopLayout() const {
-    int top = bookmarksBarVisible_ ? (GetBookmarksBarTop() + 30) : (kOmniboxTop + kOmniboxHeight + 12);
-    if (Settings::IsWorkspacesEnabled()) {
-        top = GetWorkspaceTop() + 30;
-    }
-    return top;
+    return GetTabListTop();
 }
 
 void BrowserWindow::OnSize() {
@@ -1697,39 +1699,6 @@ void BrowserWindow::OnPaint() {
                 }
             };
 
-            // Bookmarks bar (Ctrl+Shift+B)
-            if (bookmarksBarVisible_) {
-                float bbTop = static_cast<float>(GetBookmarksBarTop());
-                float bbBot = bbTop + 24.0f;
-                renderTarget_->PushAxisAlignedClip(
-                    D2D1::RectF(static_cast<float>(kSidebarPadding), bbTop, static_cast<float>(sidebarWidth_ - kSidebarPadding), bbBot),
-                    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE
-                );
-                const auto& bms = Storage::GetBookmarks();
-                float bx = static_cast<float>(kSidebarPadding);
-                if (bms.empty() && textFormat_) {
-                    brush->SetColor(ToD2DColor(theme.textSecondary, 0.7f));
-                    renderTarget_->DrawText(L"No bookmarks", 12, textFormat_.Get(),
-                        D2D1::RectF(bx, bbTop, static_cast<float>(sidebarWidth_ - kSidebarPadding), bbBot), brush.Get());
-                } else {
-                    for (size_t bi = 0; bi < bms.size() && bx < static_cast<float>(sidebarWidth_ - kSidebarPadding); ++bi) {
-                        float pillW = 76.0f;
-                        D2D1_ROUNDED_RECT bPill = D2D1::RoundedRect(D2D1::RectF(bx, bbTop, bx + pillW, bbBot), 6.0f, 6.0f);
-                        brush->SetColor(ToD2DColor(theme.surfaceBg));
-                        renderTarget_->FillRoundedRectangle(bPill, brush.Get());
-                        DrawBookmarkRibbon(brush.Get(), bx + 11.0f, bbTop + 12.0f, true, ToD2DColor(theme.accent));
-                        if (textFormat_) {
-                            std::wstring lbl = bms[bi].title.empty() ? bms[bi].url : bms[bi].title;
-                            brush->SetColor(ToD2DColor(theme.textPrimary));
-                            renderTarget_->DrawText(lbl.c_str(), static_cast<UINT32>(lbl.size()), textFormat_.Get(),
-                                D2D1::RectF(bx + 20.0f, bbTop, bx + pillW - 4.0f, bbBot), brush.Get());
-                        }
-                        bx += pillW + 4.0f;
-                    }
-                }
-                renderTarget_->PopAxisAlignedClip();
-            }
-
             // Workspace switcher pill
             if (Settings::IsWorkspacesEnabled()) {
                 float wsTop = static_cast<float>(GetWorkspaceTop());
@@ -2044,15 +2013,6 @@ void BrowserWindow::OnLButtonDown(int pxX, int pxY) {
             return;
         }
     }
-    if (sidebarVisible_ && bookmarksBarVisible_ && y >= GetBookmarksBarTop() && y <= GetBookmarksBarTop() + 24 &&
-        x >= kSidebarPadding && x <= sidebarWidth_ - kSidebarPadding) {
-        int bi = (x - kSidebarPadding) / 80;
-        const auto& bms = Storage::GetBookmarks();
-        if (bi >= 0 && static_cast<size_t>(bi) < bms.size() && !tabs_.empty()) {
-            tabs_[activeTabIndex_]->Navigate(bms[static_cast<size_t>(bi)].url);
-        }
-        return;
-    }
     if (sidebarVisible_ && Settings::IsWorkspacesEnabled() && y >= GetWorkspaceTop() && y <= GetWorkspaceTop() + 24 && x >= kSidebarPadding && x <= sidebarWidth_ - kSidebarPadding) {
         ShowWorkspaceMenu();
         return;
@@ -2116,37 +2076,7 @@ void BrowserWindow::OnLButtonDown(int pxX, int pxY) {
             int bx = kSidebarPadding + b * 38;
             if (x >= bx && x <= bx + 32) {
                 if (b == 0) {
-                    if (bookmarkPopup_.IsOpen()) {
-                        bookmarkPopup_.Close();
-                    } else {
-                        POINT anchor = {DipToPx(kSidebarPadding), DipToPx(bottomY - 6)};
-                        ClientToScreen(hwnd_, &anchor);
-                        std::wstring curUrl = tabs_.empty() ? L"" : tabs_[activeTabIndex_]->Url();
-                        bookmarksPanelOpen_ = true;
-                        bookmarkPopup_.Show(
-                            hwnd_, anchor.x, anchor.y, curUrl,
-                            [this](const std::wstring& u) {
-                                if (!tabs_.empty()) tabs_[activeTabIndex_]->Navigate(u);
-                            },
-                            [this]() {
-                                if (!tabs_.empty()) {
-                                    const auto& u = tabs_[activeTabIndex_]->Url();
-                                    if (Storage::IsBookmarkableUrl(u)) {
-                                        Storage::ToggleBookmark(u, tabs_[activeTabIndex_]->Title());
-                                        toastText_ = Storage::IsBookmarked(u) ? L"Bookmark Added" : L"Bookmark Removed";
-                                        SetTimer(hwnd_, kToastTimerId, 2000, nullptr);
-                                        InvalidateRect(hwnd_, nullptr, FALSE);
-                                    }
-                                }
-                            },
-                            [this]() { CreateTab(L"search://bookmarks", true); },
-                            [this]() {
-                                bookmarksPanelOpen_ = false;
-                                InvalidateRect(hwnd_, nullptr, FALSE);
-                            }
-                        );
-                    }
-                    InvalidateRect(hwnd_, nullptr, FALSE);
+                    ToggleBookmarkPopup();
                 } else {
                     bookmarkPopup_.Close();
                     CreateTab(L"search://settings", true);
@@ -2392,6 +2322,43 @@ void BrowserWindow::SaveSession(bool cleanExit) {
     Session::Save(state);
 }
 
+void BrowserWindow::ToggleBookmarkPopup() {
+    if (bookmarkPopup_.IsOpen()) {
+        bookmarkPopup_.Close();
+    } else {
+        RECT rc;
+        GetClientRect(hwnd_, &rc);
+        int bottomY = PxToDip(rc.bottom) - 42;
+        POINT anchor = {DipToPx(kSidebarPadding), DipToPx(bottomY - 6)};
+        ClientToScreen(hwnd_, &anchor);
+        std::wstring curUrl = tabs_.empty() ? L"" : tabs_[activeTabIndex_]->Url();
+        bookmarksPanelOpen_ = true;
+        bookmarkPopup_.Show(
+            hwnd_, anchor.x, anchor.y, curUrl,
+            [this](const std::wstring& u) {
+                if (!tabs_.empty()) tabs_[activeTabIndex_]->Navigate(u);
+            },
+            [this]() {
+                if (!tabs_.empty()) {
+                    const auto& u = tabs_[activeTabIndex_]->Url();
+                    if (Storage::IsBookmarkableUrl(u)) {
+                        Storage::ToggleBookmark(u, tabs_[activeTabIndex_]->Title());
+                        toastText_ = Storage::IsBookmarked(u) ? L"Bookmark Added" : L"Bookmark Removed";
+                        SetTimer(hwnd_, kToastTimerId, 2000, nullptr);
+                        InvalidateRect(hwnd_, nullptr, FALSE);
+                    }
+                }
+            },
+            [this]() { CreateTab(L"search://bookmarks", true); },
+            [this]() {
+                bookmarksPanelOpen_ = false;
+                InvalidateRect(hwnd_, nullptr, FALSE);
+            }
+        );
+    }
+    InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
 void BrowserWindow::ToggleFindOverlay() {
     if (findOverlay_.IsVisible()) {
         findOverlay_.Hide();
@@ -2477,6 +2444,7 @@ bool BrowserWindow::HandleShortcut(UINT vk, bool ctrl, bool alt) {
         if (!closedTabs_.empty()) {
             std::wstring url = std::move(closedTabs_.back());
             closedTabs_.pop_back();
+            Session::SaveClosedTabs(closedTabs_);
             CreateTab(url, true);
         }
         return true;
@@ -2538,9 +2506,7 @@ bool BrowserWindow::HandleShortcut(UINT vk, bool ctrl, bool alt) {
         return true;
     }
     if (Settings::MatchesShortcut(L"toggle_bookmarks", vk, ctrl, shift, alt)) {
-        bookmarksBarVisible_ = !bookmarksBarVisible_;
-        OnSize();
-        InvalidateRect(hwnd_, nullptr, FALSE);
+        ToggleBookmarkPopup();
         return true;
     }
     if (ctrl && !alt) {
@@ -2585,15 +2551,6 @@ void BrowserWindow::OnRButtonUp(int pxX, int pxY) {
     int x = PxToDip(pxX);
     int y = PxToDip(pxY);
 
-    if (sidebarVisible_ && bookmarksBarVisible_ && y >= GetBookmarksBarTop() && y <= GetBookmarksBarTop() + 24 &&
-        x >= kSidebarPadding && x <= sidebarWidth_ - kSidebarPadding) {
-        int bi = (x - kSidebarPadding) / 80;
-        const auto& bms = Storage::GetBookmarks();
-        if (bi >= 0 && static_cast<size_t>(bi) < bms.size() && !tabs_.empty()) {
-            tabs_[activeTabIndex_]->Navigate(bms[static_cast<size_t>(bi)].url);
-        }
-        return;
-    }
     if (sidebarVisible_ && Settings::IsWorkspacesEnabled() && y >= GetWorkspaceTop() && y <= GetWorkspaceTop() + 24 && x >= kSidebarPadding && x <= sidebarWidth_ - kSidebarPadding) {
         ShowWorkspaceMenu();
         return;
