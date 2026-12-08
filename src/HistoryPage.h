@@ -37,6 +37,7 @@ inline std::wstring GetHtml(bool dark) {
         L".item:hover{border-color:#3b82f6;}"
         L".title{font-size:14px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px;}"
         L".url{font-size:12px;color:"; html += muted; html += L";overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px;}"
+        L"</style></head><body>"
         L"<div class='wrap'><h1>History</h1>"
         L"<input id='q' type='text' placeholder='Search history...' oninput=\"var v=this.value.toLowerCase();document.querySelectorAll('.row').forEach(r=>r.style.display=r.textContent.toLowerCase().includes(v)?'flex':'none');\" "
         L"style='width:100%;padding:10px 12px;margin-bottom:16px;border-radius:8px;border:1px solid "; html += border; html += L";background:"; html += surface; html += L";color:"; html += fg; html += L";outline:none;'>";
