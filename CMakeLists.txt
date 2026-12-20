@@ -44,6 +44,14 @@ else()
 endif()
 
 if(MINGW)
+    # WebView2.h includes "EventToken.h" (mixed case), while MinGW-w64 provides
+    # lowercase "eventtoken.h". Generate a tiny forwarding header so MinGW builds
+    # succeed on case-sensitive filesystems (e.g., Linux CI runners).
+    set(MINGW_COMPAT_DIR "${CMAKE_CURRENT_BINARY_DIR}/mingw-compat")
+    file(MAKE_DIRECTORY "${MINGW_COMPAT_DIR}")
+    file(WRITE "${MINGW_COMPAT_DIR}/EventToken.h" "#pragma once\n#include_next <eventtoken.h>\n")
+    target_include_directories(Search PRIVATE "${MINGW_COMPAT_DIR}")
+
     target_link_libraries(Search PRIVATE
         ${webview2_SOURCE_DIR}/build/native/${WEBVIEW2_ARCH}/WebView2Loader.dll.lib
     )
