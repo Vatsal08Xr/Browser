@@ -12,7 +12,7 @@ struct InvokeTraits;
 template <typename ClassType, typename... Args>
 struct InvokeTraits<HRESULT (STDMETHODCALLTYPE ClassType::*)(Args...)> {
     template <typename Interface, typename Func>
-    class Impl : public Interface {
+    class Impl final : public Interface {
     public:
         explicit Impl(Func&& func) : func_(std::forward<Func>(func)) {}
 

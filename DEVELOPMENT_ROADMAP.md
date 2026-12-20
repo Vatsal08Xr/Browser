@@ -44,6 +44,15 @@
 | 15 | **Startup boost / lazy about:blank** | ⏳ | Reduce initial memory by delaying navigation until tab focus. |
 | 16 | **Command palette full search** | ✅ | Full searchable list of 19 actions plus all tabs (`Ctrl+K`): `ExecuteCommand` handlers for every ID, scrollable 12-row viewport with scroll-into-view on arrows, selection/scroll preserved across filters (`BrowserWindow.cpp`). |
 
+### Build, Fix & CI Infrastructure
+
+| Item | Status | Details |
+|---|---|---|
+| **MinGW-w64 Release cross-compilation** | ✅ (build only) | Clean Windows x64 Release build (`Search.exe`, `WebView2Loader.dll`, bundled `.ttf` fonts) verified via Homebrew MinGW-w64 GCC 16.2.0 (`build-mingw64-release/`). Packaged locally into `dist/WinterBrowser-win-x64-mingw.zip` with `README.txt`. Not yet runtime-tested on Windows. |
+| **GitHub Actions Windows x64 workflow** | 🏗️ (local only) | `.github/workflows/windows-build.yml` drafted locally (native MSVC Release x64 on `windows-latest` + MinGW-w64 cross-compile on `ubuntu-latest`, packaging and uploading both ZIP artifacts). Push blocked pending `workflow` PAT scope. |
+| **Compile fixes & prefix audit** | ✅ | Fixed `g_readLater` declaration order, `Storage::UpdateDownloadStatus`, missing `ReadLaterPage.h` include, missing `Session::SavedTab::readLater` initializers, `remove-read-later:` / `cancel-download:` prefix lengths, `Storage.cpp` schema prefix/marker lengths (`16`/`11` via `constexpr std::string_view`), and marked `ComCallback.h` `Impl` as `final` (eliminates `-Wdelete-non-virtual-dtor` warnings without altering COM vtable layout). |
+| **Windows runtime verification** | ⏳ | Launch packaged executable on Windows 10/11 x64 to verify WebView2 initialization, DPI scaling, fonts, Read Later, downloads, command palette, and session restore. |
+
 ## Milestone Timeline
 
 | Milestone | Target | Deliverables |

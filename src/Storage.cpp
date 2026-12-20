@@ -4,6 +4,7 @@
 #include <shlobj.h>
 #include <fstream>
 #include <sstream>
+#include <string_view>
 #include <ctime>
 
 namespace Storage {
@@ -12,6 +13,7 @@ namespace {
 
 std::vector<Entry> g_bookmarks;
 std::vector<Entry> g_history;
+std::vector<Entry> g_readLater;
 bool g_bookmarksHasSchema = false;
 bool g_historyHasSchema = false;
 bool g_readLaterHasSchema = false;
@@ -75,12 +77,14 @@ void LoadList(const wchar_t* filename, std::vector<Entry>& outList, bool& hasSch
     std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 
     // Check for schema version header
-    if (content.size() >= 14 && content.substr(0, 14) == "{\"$schema\":\"1.0\"") {
+    constexpr std::string_view kSchemaPrefix = "{\"$schema\":\"1.0\"";
+    constexpr std::string_view kDataMarker = "\", \"data\":[";
+    if (content.size() >= kSchemaPrefix.size() && content.substr(0, kSchemaPrefix.size()) == kSchemaPrefix) {
         hasSchema = true;
         // Skip the header and the "data":[ part
-        size_t dataPos = content.find("\", \"data\":[");
+        size_t dataPos = content.find(kDataMarker);
         if (dataPos != std::string::npos) {
-            dataPos += 12; // length of "\", \"data\":["
+            dataPos += kDataMarker.size();
             content = content.substr(dataPos);
         }
     }
@@ -228,7 +232,6 @@ void ClearHistory() {
 const std::vector<Entry>& GetHistory() { return g_history; }
 
 static std::vector<DownloadEntry> g_downloads;
-static std::vector<Storage::Entry> g_readLater;
 
 static std::wstring GetDownloadsPath() {
     return Settings::GetProfileDir() + L"\\downloads.json";
@@ -280,6 +283,20 @@ void AddDownload(const std::wstring& name, const std::wstring& url, const std::w
     g_downloads.insert(g_downloads.begin(), {name, url, size, status});
     if (g_downloads.size() > 100) g_downloads.resize(100);
     SaveDownloads();
+}
+
+bool UpdateDownloadStatus(const std::wstring& url, const std::wstring& status) {
+    LoadDownloads();
+    for (auto& d : g_downloads) {
+        if (d.url == url) {
+            if (d.status != status) {
+                d.status = status;
+                return SaveDownloads();
+            }
+            return true;
+        }
+    }
+    return false;
 }
 
 const std::vector<DownloadEntry>& GetDownloads() { return g_downloads; }

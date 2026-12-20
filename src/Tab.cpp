@@ -6,6 +6,7 @@
 #include "BookmarksPage.h"
 #include "DownloadsPage.h"
 #include "HistoryPage.h"
+#include "ReadLaterPage.h"
 #include "Settings.h"
 #include "SettingsPage.h"
 #include "Storage.h"
@@ -430,30 +431,13 @@ void Tab::EnsureWebView(
                                         Storage::RemoveHistory(msg.substr(15));
                                         return S_OK;
                                     } else if (msg.rfind(L"remove-read-later:", 0) == 0) {
-                                        Storage::RemoveReadLater(msg.substr(20));
+                                        Storage::RemoveReadLater(msg.substr(18));
                                         return S_OK;
                                     } else if (msg.rfind(L"pause-download:", 0) == 0) {
-                                        const auto& url = msg.substr(15);
-                                        Storage::LoadDownloads();
-                                        auto& downloads = Storage::GetDownloads();
-                                        for (auto& d : downloads) {
-                                            if (d.url == url && d.status != L"Paused") {
-                                                d.status = L"Paused";
-                                                break;
-                                            }
-                                        }
-                                        Storage::SaveDownloads();
+                                        Storage::UpdateDownloadStatus(msg.substr(15), L"Paused");
                                         return S_OK;
                                     } else if (msg.rfind(L"cancel-download:", 0) == 0) {
-                                        const auto& url = msg.substr(15);
-                                        Storage::LoadDownloads();
-                                        auto& downloads = Storage::GetDownloads();
-                                        auto it = std::find_if(downloads.begin(), downloads.end(),
-                                                               [&](const DownloadEntry& e) { return e.url == url; });
-                                        if (it != downloads.end()) {
-                                            it->status = L"Cancelled";
-                                        }
-                                        Storage::SaveDownloads();
+                                        Storage::UpdateDownloadStatus(msg.substr(16), L"Cancelled");
                                         return S_OK;
                                     } else if (msg.rfind(L"save-cred:", 0) == 0) {
                                         std::wstring payload = msg.substr(10);

@@ -1,6 +1,17 @@
 # Changelog
 
 ## Unreleased
+- **Cross-Compilation Fixes & Audit**:
+  - Fixed `g_readLater` declaration order in `Storage.cpp` (moved before Read Later functions).
+  - Added `Storage::UpdateDownloadStatus(url, status)` and updated `Tab.cpp` `pause-download:` / `cancel-download:` handlers to avoid mutating a `const` reference (`Storage.h`, `Storage.cpp`, `Tab.cpp`).
+  - Added missing `#include "ReadLaterPage.h"` in `Tab.cpp`.
+  - Added missing `readLater` field (`Storage::IsReadLater(...)`) to both `Session::SavedTab` initializers in `BrowserWindow.cpp`.
+  - Fixed `remove-read-later:` prefix slice length (`20` → `18`) and `cancel-download:` prefix slice length (`15` → `16`) in `Tab.cpp`; audited all other `rfind`/`substr` command prefix checks across `src/`.
+  - Fixed `Storage.cpp` JSON schema prefix check (`14` → `16`) and `"\", \"data\":["` offset (`12` → `11`) using `constexpr std::string_view`.
+  - Marked `InvokeTraits::Impl` as `final` in `ComCallback.h` to preserve COM vtable layout while eliminating all `-Wdelete-non-virtual-dtor` warnings (documented the remaining benign GCC `-O2` speculative-devirtualization `-Warray-bounds` warning on `Tab::Reload()`).
+- **CI & Packaging**:
+  - Drafted `.github/workflows/windows-build.yml` locally with native Windows x64 MSVC Release build on `windows-latest` and MinGW-w64 cross-compilation verification on `ubuntu-latest`, uploading packaged ZIP artifacts with a runtime prerequisite `README.txt` (pending push once PAT has `workflow` scope).
+  - Verified clean MinGW-w64 Release cross-compilation on macOS arm64 and created distributable `dist/WinterBrowser-win-x64-mingw.zip` (build-verified only; Windows runtime testing still pending).
 - **Command Palette Expansion (Ctrl+K)**: Full searchable command palette with 19 built-in actions (new tab, dark mode, clear history, settings/history/bookmarks/read-later/downloads pages, reader mode, mute, save/remove read-later, new tab page, reopen closed tab, split view, close other tabs, zoom in/out/reset) plus every open tab as a selectable entry. `ExecuteCommand` now handles IDs 8–19; palette is scrollable to a max of 12 rows with a scrollbar indicator and scroll-into-view on arrow keys, and preserves the selected item and scroll position across filter updates (`BrowserWindow.cpp`, `BrowserWindow.h`).
 - **Technical Audit & Documentation**: Created `PROJECT_AUDIT.md`, `DEVELOPMENT_ROADMAP.md`, and `PERFORMANCE_BASELINE.md`.
 - **Hibernation Timer Optimization**: Adjusted hibernation timer interval from 60s to 300s (5 minutes) to reduce CPU overhead (`BrowserWindow.cpp`).

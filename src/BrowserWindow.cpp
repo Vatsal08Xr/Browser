@@ -694,7 +694,7 @@ void BrowserWindow::SwitchWorkspace(const std::wstring& name) {
         Session::State curState;
         curState.activeIndex = activeTabIndex_;
         for (const auto& t : tabs_) {
-            curState.tabs.push_back({t->Url(), t->Title(), t->IsPinned(), t->ScrollY(), t->GroupName(), t->GroupColor()});
+            curState.tabs.push_back({t->Url(), t->Title(), t->IsPinned(), Storage::IsReadLater(t->Url()), t->ScrollY(), t->GroupName(), t->GroupColor()});
         }
         Session::SaveWorkspace(activeWorkspace_, curState);
     }
@@ -2512,7 +2512,7 @@ void BrowserWindow::SaveSession(bool cleanExit) {
     state.activeIndex = activeTabIndex_;
     state.cleanExit = cleanExit;
     for (const auto& tab : tabs_) {
-        state.tabs.push_back({tab->Url(), tab->Title(), tab->IsPinned(), tab->ScrollY(), tab->GroupName(), tab->GroupColor()});
+        state.tabs.push_back({tab->Url(), tab->Title(), tab->IsPinned(), Storage::IsReadLater(tab->Url()), tab->ScrollY(), tab->GroupName(), tab->GroupColor()});
     }
     Session::Save(state);
 }
