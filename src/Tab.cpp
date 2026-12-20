@@ -230,11 +230,11 @@ void Tab::EnsureWebView(
                         );
                     }
 
-                    // 2b. User scripts from %LOCALAPPDATA%\SearchBrowser\scripts\*.js
+                    // 2b. User scripts from %LOCALAPPDATA%\WinterBrowser\scripts\*.js
                     {
                         wchar_t localAppData[MAX_PATH] = {};
                         if (GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH) > 0) {
-                            std::wstring dir = std::wstring(localAppData) + L"\\SearchBrowser\\scripts";
+                            std::wstring dir = std::wstring(localAppData) + L"\\WinterBrowser\\scripts";
                             CreateDirectoryW((std::wstring(localAppData) + L"\\SearchBrowser").c_str(), nullptr);
                             CreateDirectoryW(dir.c_str(), nullptr);
                             WIN32_FIND_DATAW fd;
@@ -429,6 +429,32 @@ void Tab::EnsureWebView(
                                     } else if (msg.rfind(L"remove-history:", 0) == 0) {
                                         Storage::RemoveHistory(msg.substr(15));
                                         return S_OK;
+                                    } else if (msg.rfind(L"remove-read-later:", 0) == 0) {
+                                        Storage::RemoveReadLater(msg.substr(20));
+                                        return S_OK;
+                                    } else if (msg.rfind(L"pause-download:", 0) == 0) {
+                                        const auto& url = msg.substr(15);
+                                        Storage::LoadDownloads();
+                                        auto& downloads = Storage::GetDownloads();
+                                        for (auto& d : downloads) {
+                                            if (d.url == url && d.status != L"Paused") {
+                                                d.status = L"Paused";
+                                                break;
+                                            }
+                                        }
+                                        Storage::SaveDownloads();
+                                        return S_OK;
+                                    } else if (msg.rfind(L"cancel-download:", 0) == 0) {
+                                        const auto& url = msg.substr(15);
+                                        Storage::LoadDownloads();
+                                        auto& downloads = Storage::GetDownloads();
+                                        auto it = std::find_if(downloads.begin(), downloads.end(),
+                                                               [&](const DownloadEntry& e) { return e.url == url; });
+                                        if (it != downloads.end()) {
+                                            it->status = L"Cancelled";
+                                        }
+                                        Storage::SaveDownloads();
+                                        return S_OK;
                                     } else if (msg.rfind(L"save-cred:", 0) == 0) {
                                         std::wstring payload = msg.substr(10);
                                         size_t t1 = payload.find(L'\t');
@@ -593,6 +619,8 @@ void Tab::EnsureWebView(
                         webview_->NavigateToString(HistoryPage::GetHtml(Design::IsSystemDarkMode()).c_str());
                     } else if (url_ == L"search://bookmarks") {
                         webview_->NavigateToString(BookmarksPage::GetHtml(Design::IsSystemDarkMode()).c_str());
+                    } else if (url_ == L"search://read-later") {
+                        webview_->NavigateToString(ReadLaterPage::GetHtml(Design::IsSystemDarkMode()).c_str());
                     } else if (url_ == L"search://downloads") {
                         webview_->NavigateToString(DownloadsPage::GetHtml().c_str());
                     } else if (!url_.empty() && url_ != L"about:blank") {

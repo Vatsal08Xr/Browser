@@ -12,6 +12,9 @@ namespace {
 
 std::vector<Entry> g_bookmarks;
 std::vector<Entry> g_history;
+bool g_bookmarksHasSchema = false;
+bool g_historyHasSchema = false;
+bool g_readLaterHasSchema = false;
 
 std::string WideToUtf8(const std::wstring& w) {
     if (w.empty()) return "";
@@ -64,21 +67,31 @@ std::wstring GetFilePath(const wchar_t* filename) {
     return Settings::GetProfileDir() + L"\\" + filename;
 }
 
-void LoadList(const wchar_t* filename, std::vector<Entry>& outList) {
+void LoadList(const wchar_t* filename, std::vector<Entry>& outList, bool& hasSchema) {
     outList.clear();
+    hasSchema = false;
     std::ifstream file(WideToUtf8(GetFilePath(filename)), std::ios::binary);
     if (!file.is_open()) return;
-    std::ostringstream ss;
-    ss << file.rdbuf();
-    std::string json = ss.str();
+    std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+
+    // Check for schema version header
+    if (content.size() >= 14 && content.substr(0, 14) == "{\"$schema\":\"1.0\"") {
+        hasSchema = true;
+        // Skip the header and the "data":[ part
+        size_t dataPos = content.find("\", \"data\":[");
+        if (dataPos != std::string::npos) {
+            dataPos += 12; // length of "\", \"data\":["
+            content = content.substr(dataPos);
+        }
+    }
 
     size_t pos = 0;
-    while (pos < json.size()) {
-        size_t objStart = json.find('{', pos);
+    while (pos < content.size()) {
+        size_t objStart = content.find('{', pos);
         if (objStart == std::string::npos) break;
-        size_t objEnd = json.find('}', objStart);
+        size_t objEnd = content.find('}', objStart);
         if (objEnd == std::string::npos) break;
-        std::string obj = json.substr(objStart, objEnd - objStart + 1);
+        std::string obj = content.substr(objStart, objEnd - objStart + 1);
 
         Entry e;
         size_t u = obj.find("\"url\"");
@@ -101,7 +114,8 @@ void LoadList(const wchar_t* filename, std::vector<Entry>& outList) {
 bool SaveList(const wchar_t* filename, const std::vector<Entry>& list) {
     std::ofstream file(WideToUtf8(GetFilePath(filename)), std::ios::binary | std::ios::trunc);
     if (!file.is_open()) return false;
-    file << "[\n";
+    // Write JSON schema version header
+    file << "{\"$schema\":\"1.0\", \"type\":\"array\", \"data\":[\n";
     for (size_t i = 0; i < list.size(); ++i) {
         file << "  { \"url\": \"" << EscapeJson(WideToUtf8(list[i].url))
              << "\", \"title\": \"" << EscapeJson(WideToUtf8(list[i].title))
@@ -109,7 +123,7 @@ bool SaveList(const wchar_t* filename, const std::vector<Entry>& list) {
         if (i + 1 < list.size()) file << ",";
         file << "\n";
     }
-    file << "]\n";
+    file << "]}";
     return true;
 }
 
@@ -124,8 +138,9 @@ bool IsBookmarkableUrl(const std::wstring& url) {
 }
 
 void LoadBookmarks() {
-    LoadList(L"bookmarks.json", g_bookmarks);
+    LoadList(L"bookmarks.json", g_bookmarks, g_bookmarksHasSchema);
     std::erase_if(g_bookmarks, [](const Entry& e) { return !IsBookmarkableUrl(e.url); });
+    LoadReadLater();
 }
 bool SaveBookmarks() { return SaveList(L"bookmarks.json", g_bookmarks); }
 
@@ -159,7 +174,37 @@ void ToggleBookmark(const std::wstring& url, const std::wstring& title) {
 
 const std::vector<Entry>& GetBookmarks() { return g_bookmarks; }
 
-void LoadHistory() { LoadList(L"history.json", g_history); }
+void LoadReadLater() {
+    LoadList(L"read-later.json", g_readLater, g_readLaterHasSchema);
+    // Filter out non-bookmarkable URLs
+    std::erase_if(g_readLater, [](const Entry& e) { return !IsBookmarkableUrl(e.url); });
+}
+
+bool SaveReadLater() { return SaveList(L"read-later.json", g_readLater); }
+
+void AddReadLater(const std::wstring& url, const std::wstring& title) {
+    if (!IsBookmarkableUrl(url) || IsReadLater(url)) return;
+    g_readLater.push_back({url, title.empty() ? url : title, static_cast<long long>(std::time(nullptr))});
+    SaveReadLater();
+}
+
+void RemoveReadLater(const std::wstring& url) {
+    std::erase_if(g_readLater, [&](const Entry& b) { return b.url == url; });
+    SaveReadLater();
+}
+
+bool IsReadLater(const std::wstring& url) {
+    for (const auto& b : g_readLater) {
+        if (b.url == url) return true;
+    }
+    return false;
+}
+
+const std::vector<Entry>& GetReadLater() { return g_readLater; }
+
+void LoadHistory() {
+    LoadList(L"history.json", g_history, g_historyHasSchema);
+}
 bool SaveHistory() { return SaveList(L"history.json", g_history); }
 
 void AddHistory(const std::wstring& url, const std::wstring& title) {
@@ -183,6 +228,7 @@ void ClearHistory() {
 const std::vector<Entry>& GetHistory() { return g_history; }
 
 static std::vector<DownloadEntry> g_downloads;
+static std::vector<Storage::Entry> g_readLater;
 
 static std::wstring GetDownloadsPath() {
     return Settings::GetProfileDir() + L"\\downloads.json";

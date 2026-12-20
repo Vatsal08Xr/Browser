@@ -1,0 +1,61 @@
+# DEVELOPMENT ROADMAP - Winter Browser
+
+## Prioritised Actionable Tasks
+
+### Status Legend
+- ✅ **Newly implemented**: Coded and source-verified in current session.
+- 🆗 **Previously implemented**: Already exists in codebase, verified via inspection.
+- 🏗️ **Partially implemented**: Basic logic exists but requires refinement/completion.
+- ⏳ **Not yet tested**: Implementation exists but behavior is unverified (source-only).
+
+### P0 — Critical (fix broken or missing features)
+
+| # | Task | Status | Completion Criteria |
+|---|---|---|---|
+| 1 | **Fix tab hibernation timer interval** | ✅ | Changed from 60s to 300s (5min) to match hibernation check frequency (`BrowserWindow.cpp`). |
+| 2 | **Update user scripts path** | ✅ | Changed from `SearchBrowser\scripts` to `WinterBrowser\scripts` (`Tab.cpp`). |
+| 3 | **Add schema versioning** | ✅ | `SaveBookmarks()`/`SaveHistory()` write JSON with `"$schema": "1.0"` header (`Storage.cpp`). |
+| 4 | **Fix tab close / session save flow** | ✅ | `~Tab()` calls `controller_->Close()`; `BrowserWindow::SaveSession()` called on all exit paths. |
+
+### P1 — High (polish & reliability)
+
+| # | Task | Status | Completion Criteria |
+|---|---|---|---|
+| 5 | **Tab drag-and-drop / inline rename** | 🆗/✅ | Drag-and-drop (🆗 previously implemented). Inline rename (✅ newly implemented via `tabRenameBox_` subclassing). |
+| 6 | **Workspaces sidebar UI** | 🆗 | Workspace switcher pill and switching logic (🆗 previously implemented and verified). |
+| 7 | **Improve ad-blocking** | ✅ | Host-based matching using `AdBlock::GetHostFromUrl()` and 25 domains (✅ newly implemented). |
+| 8 | **Add find-in-page persistent state** | 🆗 | `Tab::Find()` tracks matching via `lastFindQuery_` (🆗 previously implemented and verified). |
+
+### P2 — Medium (features & UX)
+
+| # | Task | Status | Completion Criteria |
+|---|---|---|---|
+| 9 | **Customizable keybindings UI** | ✅ | Shortcut matching + context menu + keyboard handlers implemented in `Settings.cpp` and `BrowserWindow.cpp`; `Ctrl+Shift+M` toggles mute. |
+| 10 | **Add tab audio/mute UI** | ✅ | `IsPlayingAudio()`/`ToggleMute()` already existed; added `Ctrl+Shift+M` shortcut and "Mute Tab"/"Unmute Tab" context menu with speaker icon rendering. |
+| 11 | **History page: delete entries** | ✅ | `Storage::RemoveHistory()` and HTML delete buttons already existed; `Tab.cpp` handles `remove-history:` postMessage. |
+| 12 | **Downloads page: pause/cancel** | ✅ | Added "Pause"/"Cancel" buttons to `DownloadsPage.html`; `Tab.cpp` handles `pause-download:` and `cancel-download:` postMessages with storage state updates. |
+
+### P3 — Low (nice-to-have)
+
+| # | Task | Status | Completion Criteria |
+|---|---|---|---|
+| 13 | **Add "read later" / pin** | ✅ | Implemented: `readLater` flag in `SavedTab`, `search://read-later` page, `Ctrl+Shift+S` shortcut, context menu, `read-later.json` storage with schema versioning (`Session.cpp`, `Storage.cpp`, `Tab.cpp`, `ReadLaterPage.h`, `BrowserWindow.cpp`). |
+| 14 | **Dark mode transition animation** | ⏳ | Smooth transition CSS variable animation on internal pages. |
+| 15 | **Startup boost / lazy about:blank** | ⏳ | Reduce initial memory by delaying navigation until tab focus. |
+| 16 | **Command palette full search** | 🏗️ | `ExecuteCommand` exists; needs full searchable list of actions (Ctrl+Shift+P). |
+
+## Milestone Timeline
+
+| Milestone | Target | Deliverables |
+|---|---|---|
+| **M1 — Hibernation & Privacy** | Week 1-2 | Timer fixed, ad-blocking improved, schema versioning added |
+| **M2 — Tab Management** | Week 3-4 | Drag-and-drop, inline rename, workspaces sidebar, audio/mute UI |
+| **M3 — Search & Find** | Week 5-6 | Persistent find state, command palette, improved omnibox resolution |
+| **M4 — Polish** | Week 7-8 | Keybindings UI, transition animations, startup boost, read-later feature |
+
+## Success Metrics
+
+- Memory reduction: hibernated tabs should show ~40% RAM reduction vs active tabs (measure via Task Manager)
+- Ad-blocking: ≥95% of known ad networks blocked (subset of EasyList subset)
+- Startup time: <2s from launch to first tab rendered
+- No COM leaks: Verified with Application Verifier or CRT dump after 8h session

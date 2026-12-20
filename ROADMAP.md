@@ -6,3 +6,4 @@
 - [x] **Tab Management**: Pinned tabs, Tab Groups (color-coded, collapsible, drag-and-drop, inline rename), Tab Hibernation (Memory Saver), Workspaces, Multiple Profiles.
 - [x] **Performance & Privacy**: Lazy tab restoration (`Session.cpp`), network-level ad/tracker blocking (`AdBlock.h`), zero telemetry, user scripts (`scripts/*.js`).
 - [x] **Internal Pages**: `search://settings`, `search://history`, `search://bookmarks`, `search://downloads`, personalized New Tab page with bundled `Great Vibes` font.
+- [x] **Technical Audit & Core Reliability**: Completed P0 technical audit and core reliability fixes: optimized hibernation timer (5m), corrected user scripts path (`WinterBrowser`), added JSON schema versioning for storage, and patched tab closure session-saving edge cases.

@@ -119,6 +119,7 @@ bool SaveToPath(const std::wstring& path, const State& state) {
              << "\", \"title\": \"" << EscapeJson(WideToUtf8(t.title))
              << "\", \"pinned\": " << (t.pinned ? "true" : "false")
              << ", \"scrollY\": " << t.scrollY
+             << ", \"readLater\": " << (t.readLater ? "true" : "false")
              << ", \"groupName\": \"" << EscapeJson(WideToUtf8(t.groupName)) << "\""
              << ", \"groupColor\": " << static_cast<unsigned long>(t.groupColor) << " }";
         if (i + 1 < state.tabs.size()) file << ",";
@@ -229,6 +230,13 @@ bool LoadFromPath(const std::wstring& path, State& outState) {
             size_t colon = obj.find(':', syKey);
             if (colon != std::string::npos) {
                 tab.scrollY = static_cast<int>(std::strtol(obj.c_str() + colon + 1, nullptr, 10));
+            }
+        }
+        size_t rlKey = obj.find("\"readLater\"");
+        if (rlKey != std::string::npos) {
+            size_t colon = obj.find(':', rlKey);
+            if (colon != std::string::npos) {
+                tab.readLater = (std::string(obj.c_str() + colon + 1) == "true");
             }
         }
         size_t gnKey = obj.find("\"groupName\"");

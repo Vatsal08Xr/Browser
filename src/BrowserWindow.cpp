@@ -17,6 +17,7 @@ constexpr wchar_t kWindowClass[] = L"SearchBrowserWindow";
 constexpr int kOmniboxId = 1001;
 constexpr int kCmdBoxId = 1003;
 constexpr int kGroupRenameBoxId = 1004;
+constexpr int kTabRenameBoxId = 1005;
 constexpr UINT_PTR kToastTimerId = 1;
 constexpr UINT_PTR kHoverTimerId = 2;
 constexpr UINT_PTR kHibernateTimerId = 3;
@@ -278,6 +279,9 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
         case WM_MBUTTONDOWN:
             OnMButtonDown(LOWORD(lParam), HIWORD(lParam));
+            return 0;
+        case WM_LBUTTONDBLCLK:
+            OnLButtonDblClk(LOWORD(lParam), HIWORD(lParam));
             return 0;
         case WM_RBUTTONUP:
             OnRButtonUp(LOWORD(lParam), HIWORD(lParam));
@@ -583,12 +587,40 @@ void BrowserWindow::OnCreate() {
         return DefSubclassProc(h, m, wp, lp);
     }, 2, reinterpret_cast<DWORD_PTR>(this));
 
-    InitWebViewEnvironment();
+    tabRenameBox_ = CreateWindowExW(
+        0, L"EDIT", L"",
+        WS_CHILD | ES_AUTOHSCROLL,
+        0, 0, 100, 22,
+        hwnd_, reinterpret_cast<HMENU>(kTabRenameBoxId), nullptr, nullptr
+    );
+    SendMessageW(tabRenameBox_, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), TRUE);
+    SetWindowSubclass(tabRenameBox_, [](HWND h, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR ref) -> LRESULT {
+        auto* self = reinterpret_cast<BrowserWindow*>(ref);
+        if (m == WM_KEYDOWN && wp == VK_RETURN) {
+            wchar_t buf[256] = {};
+            GetWindowTextW(h, buf, 256);
+            std::wstring newTitle(buf);
+            if (!newTitle.empty() && self->renamingTabId_ != 0) {
+                Tab* t = self->FindTabById(self->renamingTabId_);
+                if (t) {
+                    t->SetTitle(newTitle);
+                }
+                self->renamingTabId_ = 0;
+            }
+            ShowWindow(h, SW_HIDE);
+            InvalidateRect(self->hwnd_, nullptr, FALSE);
+            return 0;
+        }
+        if ((m == WM_KEYDOWN && wp == VK_ESCAPE) || m == WM_KILLFOCUS) {
+            ShowWindow(h, SW_HIDE);
+        }
+        return DefSubclassProc(h, m, wp, lp);
+    }, 3, reinterpret_cast<DWORD_PTR>(this));
     g_hookTarget = this;
     if (!g_gestureHook) {
         g_gestureHook = SetWindowsHookExW(WH_GETMESSAGE, GestureHookProc, nullptr, GetCurrentThreadId());
     }
-    SetTimer(hwnd_, kHibernateTimerId, 60000, nullptr);
+    SetTimer(hwnd_, kHibernateTimerId, 300000, nullptr);  // 5min interval, matches hibernation check frequency
     SetTimer(hwnd_, kSessionSaveTimerId, 5000, nullptr);
     Session::LoadClosedTabs(closedTabs_);
     RestoreStartupTabs();
@@ -910,6 +942,7 @@ void BrowserWindow::CloseTab(size_t index) {
         CloseSplitView();
     }
     if (tabs_.empty()) {
+        activeTabIndex_ = 0;
         PostQuitMessage(0);
         return;
     }
@@ -2162,6 +2195,22 @@ void BrowserWindow::OnMButtonDown(int pxX, int pxY) {
     }
 }
 
+void BrowserWindow::OnLButtonDblClk(int pxX, int pxY) {
+    int x = PxToDip(pxX);
+    int y = PxToDip(pxY);
+    int idx = TabIndexAt(x, y);
+    if (idx >= 0 && tabRenameBox_) {
+        renamingTabId_ = tabs_[idx]->Id();
+        SetWindowTextW(tabRenameBox_, tabs_[idx]->Title().c_str());
+        // Simplified position calculation
+        int tabY = GetTabListTop() + idx * (kTabHeight + kTabGap);
+        MoveWindow(tabRenameBox_, DipToPx(kSidebarPadding + 12), DipToPx(tabY + 4), DipToPx(sidebarWidth_ - 2 * kSidebarPadding - 24), DipToPx(26), TRUE);
+        ShowWindow(tabRenameBox_, SW_SHOW);
+        SetFocus(tabRenameBox_);
+        SendMessageW(tabRenameBox_, EM_SETSEL, 0, -1);
+    }
+}
+
 void BrowserWindow::OnMouseMove(int pxX, int pxY) {
     if (!trackingMouseLeave_) {
         TRACKMOUSEEVENT tme = {sizeof(tme), TME_LEAVE, hwnd_, 0};
@@ -2452,6 +2501,21 @@ bool BrowserWindow::HandleShortcut(UINT vk, bool ctrl, bool alt) {
         if (!tabs_.empty()) tabs_[activeTabIndex_]->ToggleReaderMode();
         return true;
     }
+    if (ctrl && shift && !alt && vk == 'S') {
+        if (!tabs_.empty()) {
+            const auto& url = tabs_[activeTabIndex_]->Url();
+            if (Storage::IsReadLater(url)) {
+                Storage::RemoveReadLater(url);
+                toastText_ = L"Removed from Read Later";
+            } else {
+                Storage::AddReadLater(url, tabs_[activeTabIndex_]->Title());
+                toastText_ = L"Saved to Read Later";
+            }
+            SetTimer(hwnd_, kToastTimerId, 2000, nullptr);
+            InvalidateRect(hwnd_, nullptr, FALSE);
+        }
+        return true;
+    }
     if (ctrl && !alt && vk == VK_TAB) {
         if (!tabs_.empty()) {
             size_t next = shift
@@ -2504,6 +2568,10 @@ bool BrowserWindow::HandleShortcut(UINT vk, bool ctrl, bool alt) {
     }
     if (Settings::MatchesShortcut(L"find", vk, ctrl, shift, alt)) {
         ToggleFindOverlay();
+        return true;
+    }
+    if (Settings::MatchesShortcut(L"toggle_mute", vk, ctrl, shift, alt)) {
+        if (!tabs_.empty()) tabs_[activeTabIndex_]->ToggleMute();
         return true;
     }
     if (Settings::MatchesShortcut(L"bookmark", vk, ctrl, shift, alt)) {
@@ -2630,6 +2698,8 @@ void BrowserWindow::OnRButtonUp(int pxX, int pxY) {
     bool inSplit = splitViewActive_ && (tabs_[idx]->Id() == splitLeftId_ || tabs_[idx]->Id() == splitRightId_);
     items.push_back({7, inSplit ? L"Close Split View" : L"Open in Split View", false, false});
     items.push_back({4, tabs_[idx]->IsPinned() ? L"Unpin Tab" : L"Pin Tab", false, false});
+    items.push_back({9, tabs_[idx]->IsMuted() ? L"Unmute Tab" : L"Mute Tab", false, false});
+    items.push_back({10, Storage::IsReadLater(tabs_[idx]->Url()) ? L"Remove from Read Later" : L"Save to Read Later", false, false});
     if (tabs_[idx]->GroupName().empty()) {
         items.push_back({5, L"New Group", false, false});
     } else {
@@ -2698,6 +2768,20 @@ void BrowserWindow::OnRButtonUp(int pxX, int pxY) {
                 SetTimer(hwnd_, kToastTimerId, 2000, nullptr);
                 InvalidateRect(hwnd_, nullptr, FALSE);
             }
+        } else if (cmd == 9) {
+            tabs_[idx]->ToggleMute();
+            InvalidateRect(hwnd_, nullptr, FALSE);
+        } else if (cmd == 10) {
+            const auto& url = tabs_[idx]->Url();
+            if (Storage::IsReadLater(url)) {
+                Storage::RemoveReadLater(url);
+                toastText_ = L"Removed from Read Later";
+            } else {
+                Storage::AddReadLater(url, tabs_[idx]->Title());
+                toastText_ = L"Saved to Read Later";
+            }
+            SetTimer(hwnd_, kToastTimerId, 2000, nullptr);
+            InvalidateRect(hwnd_, nullptr, FALSE);
         }
     });
 }
