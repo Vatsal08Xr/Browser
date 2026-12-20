@@ -1,0 +1,146 @@
+name: Windows Build
+
+on:
+  push:
+    branches:
+      - autonomous/development
+      - main
+  pull_request:
+    branches:
+      - autonomous/development
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-windows-msvc:
+    name: Windows x64 (MSVC Release)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure CMake (Visual Studio x64)
+        shell: pwsh
+        run: |
+          cmake -S . -B build-ci -A x64
+
+      - name: Build Release
+        shell: pwsh
+        run: |
+          cmake --build build-ci --config Release --parallel
+
+      - name: Run automated tests (if configured)
+        shell: pwsh
+        run: |
+          ctest --test-dir build-ci -C Release --output-on-failure --no-tests=ignore
+
+      - name: Verify build outputs
+        shell: pwsh
+        run: |
+          $required = @(
+            "build-ci/Release/Search.exe",
+            "build-ci/Release/resources/GreatVibes-Regular.ttf",
+            "build-ci/Release/resources/Yellowtail-Regular.ttf"
+          )
+          foreach ($f in $required) {
+            if (-not (Test-Path $f)) { throw "Missing required output: $f" }
+          }
+
+      - name: Package distributable ZIP
+        shell: pwsh
+        run: |
+          $pkg = "dist/WinterBrowser-win-x64-msvc"
+          New-Item -ItemType Directory -Force -Path "$pkg/resources" | Out-Null
+          Copy-Item "build-ci/Release/Search.exe" "$pkg/"
+          Copy-Item "build-ci/Release/resources/*.ttf" "$pkg/resources/"
+          if (Test-Path "build-ci/Release/WebView2Loader.dll") {
+            Copy-Item "build-ci/Release/WebView2Loader.dll" "$pkg/"
+          }
+          @'
+          Winter Browser (Windows x64 - MSVC Release)
+          ===========================================
+
+          Prerequisites
+          -------------
+          - Windows 10 (64-bit) or Windows 11 (64-bit).
+          - Microsoft Edge WebView2 Runtime (Evergreen) must be installed.
+            It is preinstalled on Windows 11 and most Windows 10 systems.
+            If missing, install it from:
+            https://developer.microsoft.com/en-us/microsoft-edge/webview2/
+
+          Running
+          -------
+          Keep Search.exe and the resources/ folder together in the same directory
+          (and WebView2Loader.dll if present), then launch Search.exe.
+          '@ | Set-Content -Path "$pkg/README.txt" -Encoding UTF8
+          Compress-Archive -Path "$pkg/*" -DestinationPath "dist/WinterBrowser-win-x64-msvc.zip" -Force
+
+      - name: Upload MSVC artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WinterBrowser-win-x64-msvc
+          path: dist/WinterBrowser-win-x64-msvc.zip
+          if-no-files-found: error
+
+  build-mingw64-cross:
+    name: Windows x64 (MinGW-w64 Cross-Compile)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install MinGW-w64 and CMake
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mingw-w64 cmake make zip
+
+      - name: Configure CMake (MinGW-w64 x86_64 Release)
+        run: |
+          cmake -S . -B build-mingw64-ci \
+            -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64.cmake \
+            -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build Release
+        run: |
+          cmake --build build-mingw64-ci -j "$(nproc)"
+
+      - name: Verify build outputs
+        run: |
+          test -f build-mingw64-ci/Search.exe
+          test -f build-mingw64-ci/WebView2Loader.dll
+          test -f build-mingw64-ci/resources/GreatVibes-Regular.ttf
+          test -f build-mingw64-ci/resources/Yellowtail-Regular.ttf
+
+      - name: Package distributable ZIP
+        run: |
+          mkdir -p dist/WinterBrowser-win-x64-mingw/resources
+          cp build-mingw64-ci/Search.exe dist/WinterBrowser-win-x64-mingw/
+          cp build-mingw64-ci/WebView2Loader.dll dist/WinterBrowser-win-x64-mingw/
+          cp build-mingw64-ci/resources/*.ttf dist/WinterBrowser-win-x64-mingw/resources/
+          cat <<'EOF' > dist/WinterBrowser-win-x64-mingw/README.txt
+          Winter Browser (Windows x64 - MinGW-w64 Release)
+          ================================================
+
+          Prerequisites
+          -------------
+          - Windows 10 (64-bit) or Windows 11 (64-bit).
+          - Microsoft Edge WebView2 Runtime (Evergreen) must be installed.
+            It is preinstalled on Windows 11 and most Windows 10 systems.
+            If missing, install it from:
+            https://developer.microsoft.com/en-us/microsoft-edge/webview2/
+
+          Running
+          -------
+          Keep Search.exe, WebView2Loader.dll, and the resources/ folder together
+          in the same directory, then launch Search.exe.
+          EOF
+          (cd dist/WinterBrowser-win-x64-mingw && zip -r ../WinterBrowser-win-x64-mingw.zip .)
+
+      - name: Upload MinGW artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WinterBrowser-win-x64-mingw
+          path: dist/WinterBrowser-win-x64-mingw.zip
+          if-no-files-found: error
