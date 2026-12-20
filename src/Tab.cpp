@@ -706,6 +706,21 @@ void Tab::Find(const std::wstring& query, bool forward) {
     FindWithCount(query, forward, nullptr);
 }
 
+void Tab::ToggleReaderMode() {
+    if (!webview_) return;
+    webview_->ExecuteScript(
+        L"(function(){"
+        L"var id='__winter_reader_css',s=document.getElementById(id);"
+        L"if(s){s.remove();return;}"
+        L"s=document.createElement('style');s.id=id;"
+        L"s.textContent='body{max-width:720px!important;margin:40px auto!important;padding:0 24px!important;font-size:18px!important;line-height:1.7!important;}"
+        L"nav,aside,header,footer,.sidebar,.ad,[role=banner],[role=navigation],[role=complementary]{display:none!important;}';"
+        L"(document.head||document.documentElement).appendChild(s);"
+        L"})()",
+        nullptr
+    );
+}
+
 bool Tab::EnsureFind() {
     if (find_) return true;
     if (!webview_) return false;

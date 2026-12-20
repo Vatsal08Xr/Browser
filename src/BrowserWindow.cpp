@@ -1398,7 +1398,10 @@ void BrowserWindow::UpdateCommandPalette() {
 void BrowserWindow::ExecuteCommand(int id) {
     cmdPaletteOpen_ = false;
     ShowWindow(cmdBox_, SW_HIDE);
-    if (id == 1) {
+    if (id >= 1000) {
+        size_t tIdx = static_cast<size_t>(id - 1000);
+        if (tIdx < tabs_.size()) SwitchToTab(tIdx);
+    } else if (id == 1) {
         CreateTab(L"about:blank", true);
         FocusOmnibox();
     } else if (id == 2) {
@@ -2431,6 +2434,24 @@ bool BrowserWindow::HandleShortcut(UINT vk, bool ctrl, bool alt) {
         }
     }
     bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+    if (ctrl && !alt && vk == 'K') {
+        cmdPaletteOpen_ = true;
+        cmdFiltered_.clear();
+        for (size_t i = 0; i < tabs_.size(); ++i) {
+            std::wstring lbl = L"Tab: " + (tabs_[i]->Title().empty() ? tabs_[i]->Url() : tabs_[i]->Title());
+            cmdFiltered_.push_back({1000 + static_cast<int>(i), lbl});
+        }
+        cmdSelectedIndex_ = 0;
+        ShowWindow(cmdBox_, SW_SHOW);
+        SetWindowTextW(cmdBox_, L"");
+        SetFocus(cmdBox_);
+        InvalidateRect(hwnd_, nullptr, FALSE);
+        return true;
+    }
+    if (ctrl && shift && !alt && vk == 'R') {
+        if (!tabs_.empty()) tabs_[activeTabIndex_]->ToggleReaderMode();
+        return true;
+    }
     if (ctrl && !alt && vk == VK_TAB) {
         if (!tabs_.empty()) {
             size_t next = shift
