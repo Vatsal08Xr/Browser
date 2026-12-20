@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **Dark Mode Transition Animation (#14)**:
+  - Converted `BookmarksPage.h`, `HistoryPage.h`, `ReadLaterPage.h`, `NewTabPage.h`, and `SettingsPage.h` to `:root` CSS custom properties with `body.light` overrides and `.22s ease` color/background/border transitions (respecting `prefers-reduced-motion: reduce`).
+  - Updated `SettingsPage.h` initial `body.light` class to follow the `dark` parameter consistently.
+  - Updated `Tab::UpdateBackgroundColor()` to toggle `document.body.classList` `'light'` live on open internal pages so theme switches animate without reload, and added the missing `search://read-later` branch in `Tab::Navigate()` (`Tab.cpp`).
 - **Cross-Compilation Fixes & Audit**:
   - Fixed `g_readLater` declaration order in `Storage.cpp` (moved before Read Later functions).
   - Added `Storage::UpdateDownloadStatus(url, status)` and updated `Tab.cpp` `pause-download:` / `cancel-download:` handlers to avoid mutating a `const` reference (`Storage.h`, `Storage.cpp`, `Tab.cpp`).

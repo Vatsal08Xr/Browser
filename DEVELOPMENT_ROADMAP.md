@@ -40,8 +40,8 @@
 | # | Task | Status | Completion Criteria |
 |---|---|---|---|
 | 13 | **Add "read later" / pin** | ✅ | Implemented: `readLater` flag in `SavedTab`, `search://read-later` page, `Ctrl+Shift+S` shortcut, context menu, `read-later.json` storage with schema versioning (`Session.cpp`, `Storage.cpp`, `Tab.cpp`, `ReadLaterPage.h`, `BrowserWindow.cpp`). |
-| 14 | **Dark mode transition animation** | ⏳ | Smooth transition CSS variable animation on internal pages. |
-| 15 | **Startup boost / lazy about:blank** | ⏳ | Reduce initial memory by delaying navigation until tab focus. |
+| 14 | **Dark mode transition animation** | ✅ | CSS custom properties (`--bg`, `--fg`, `--surface`/`--card`, `--border`, `--muted`) with `body.light` overrides and `.22s ease` transitions (respecting `prefers-reduced-motion`) across `BookmarksPage.h`, `HistoryPage.h`, `ReadLaterPage.h`, `NewTabPage.h`, and `SettingsPage.h`. `Tab::UpdateBackgroundColor()` toggles `body.light` live on open internal pages; `Tab::Navigate()` now also handles `search://read-later`. |
+| 15 | **Startup boost / lazy about:blank** | 🆗 | Previously implemented and verified via inspection: `RestoreStartupTabs()`, `InitWebViewEnvironment()`, `CreateTab()`, and `SwitchToTab()` defer `Tab::EnsureWebView()` (controller creation and navigation) for inactive/background tabs until focused or opened in Split View. |
 | 16 | **Command palette full search** | ✅ | Full searchable list of 19 actions plus all tabs (`Ctrl+K`): `ExecuteCommand` handlers for every ID, scrollable 12-row viewport with scroll-into-view on arrows, selection/scroll preserved across filters (`BrowserWindow.cpp`). |
 
 ### Build, Fix & CI Infrastructure

@@ -74,30 +74,30 @@ inline std::wstring GetHtml(bool dark) {
     if (st.wHour < 12) greeting = L"Good morning";
     else if (st.wHour < 17) greeting = L"Good afternoon";
 
-    const wchar_t* bg = dark ? L"#0A0A0A" : L"#F5F5F7";
-    const wchar_t* fg = dark ? L"#F4F4F5" : L"#1D1D1F";
-    const wchar_t* surface = dark ? L"#1A1A1A" : L"#FFFFFF";
-    const wchar_t* border = dark ? L"#2E2E32" : L"#D1D1D6";
-    const wchar_t* muted = dark ? L"#888888" : L"#6E6E73";
     std::wstring accent = Settings::GetAccentColorHex();
 
     std::wstring html = L"<!DOCTYPE html><html><head><meta charset='utf-8'>"
         L"<title>New Tab</title><style>";
     html += GetFontCss();
     html +=
+        L":root{--bg:#0A0A0A;--fg:#F4F4F5;--surface:#1A1A1A;--border:#2E2E32;--muted:#888888;--accent:"; html += accent; html += L";}"
+        L"body.light{--bg:#F5F5F7;--fg:#1D1D1F;--surface:#FFFFFF;--border:#D1D1D6;--muted:#6E6E73;}"
         L"*{box-sizing:border-box;margin:0;padding:0}"
-        L"body{background:"; html += bg; html += L";color:"; html += fg;
-        html += L";font-family:'Segoe UI Variable','Segoe UI',sans-serif;"
-        L"height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;}"
+        L"body{background:var(--bg);color:var(--fg);"
+        L"font-family:'Segoe UI Variable','Segoe UI',sans-serif;"
+        L"height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;"
+        L"transition:background-color .22s ease,color .22s ease;}"
         L".username{font-family:'Yellowtail',cursive;font-size:62px;font-weight:400;line-height:1;"
         L"color:#C0C0C0;text-shadow:none;filter:none;user-select:none;}"
         L"form{position:relative;z-index:10;width:100%;max-width:540px;padding:0 20px;margin-top:22px;}"
         L"input{width:100%;padding:15px 20px;font-size:15px;border-radius:14px;"
-        L"border:1px solid "; html += border; html += L";background:"; html += surface;
-        html += L";color:"; html += fg; html += L";outline:none;box-shadow:0 8px 30px rgba(0,0,0,0.22);}"
-        L"input::placeholder{color:"; html += muted; html += L";}"
-        L"input:focus{border-color:"; html += accent; html += L";}"
-        L"</style></head><body>"
+        L"border:1px solid var(--border);background:var(--surface);"
+        L"color:var(--fg);outline:none;box-shadow:0 8px 30px rgba(0,0,0,0.22);"
+        L"transition:background-color .22s ease,color .22s ease,border-color .22s ease;}"
+        L"input::placeholder{color:var(--muted);transition:color .22s ease;}"
+        L"input:focus{border-color:var(--accent);}"
+        L"@media (prefers-reduced-motion:reduce){*{transition:none!important;}}"
+        L"</style></head><body class='"; html += (dark ? L"" : L"light"); html += L"'>"
         L"<h1 style=\"font-size: 32px; font-weight: 400; text-align: center; margin: 0;\">";
     html += greeting;
     html += L"</h1>"

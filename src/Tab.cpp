@@ -641,6 +641,8 @@ void Tab::Navigate(const std::wstring& url) {
             webview_->NavigateToString(HistoryPage::GetHtml(Design::IsSystemDarkMode()).c_str());
         } else if (url == L"search://bookmarks") {
             webview_->NavigateToString(BookmarksPage::GetHtml(Design::IsSystemDarkMode()).c_str());
+        } else if (url == L"search://read-later") {
+            webview_->NavigateToString(ReadLaterPage::GetHtml(Design::IsSystemDarkMode()).c_str());
         } else if (url == L"search://downloads") {
             webview_->NavigateToString(DownloadsPage::GetHtml().c_str());
         } else if (url.empty() || url == L"about:blank") {
@@ -900,6 +902,15 @@ void Tab::UpdateBackgroundColor(bool dark) {
     if (SUCCEEDED(controller_->QueryInterface(IID_ICoreWebView2Controller2, reinterpret_cast<void**>(ctrl2.GetAddressOf()))) && ctrl2) {
         COREWEBVIEW2_COLOR bg = dark ? COREWEBVIEW2_COLOR{255, 10, 10, 10} : COREWEBVIEW2_COLOR{255, 255, 255, 255};
         ctrl2->put_DefaultBackgroundColor(bg);
+    }
+    if (webview_ && (url_ == L"search://settings" || url_ == L"search://history" ||
+                     url_ == L"search://bookmarks" || url_ == L"search://read-later" ||
+                     url_ == L"about:blank" || url_.empty())) {
+        webview_->ExecuteScript(
+            dark ? L"document.body&&document.body.classList.remove('light');"
+                 : L"document.body&&document.body.classList.add('light');",
+            nullptr
+        );
     }
 }
 
