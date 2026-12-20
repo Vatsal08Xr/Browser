@@ -622,6 +622,7 @@ void BrowserWindow::OnCreate() {
     }
     SetTimer(hwnd_, kHibernateTimerId, 300000, nullptr);  // 5min interval, matches hibernation check frequency
     SetTimer(hwnd_, kSessionSaveTimerId, 5000, nullptr);
+    InitWebViewEnvironment();
     Session::LoadClosedTabs(closedTabs_);
     RestoreStartupTabs();
 }
