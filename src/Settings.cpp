@@ -361,7 +361,8 @@ std::vector<ShortcutBinding>& GetShortcutsMutable() {
         { L"bookmark",         L"Bookmark Page",      L"Ctrl+D" },
         { L"history",          L"Open History",       L"Ctrl+H" },
         { L"settings",         L"Open Settings",      L"Ctrl+," },
-        { L"toggle_bookmarks", L"Toggle Bookmarks",   L"Ctrl+Shift+B" }
+        { L"toggle_bookmarks", L"Toggle Bookmarks",   L"Ctrl+Shift+B" },
+        { L"toggle_mute",    L"Toggle Tab Audio Mute", L"Ctrl+Shift+M" }
     };
     return shortcuts;
 }

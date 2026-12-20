@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Command Palette Expansion (Ctrl+K)**: Full searchable command palette with 19 built-in actions (new tab, dark mode, clear history, settings/history/bookmarks/read-later/downloads pages, reader mode, mute, save/remove read-later, new tab page, reopen closed tab, split view, close other tabs, zoom in/out/reset) plus every open tab as a selectable entry. `ExecuteCommand` now handles IDs 8–19; palette is scrollable to a max of 12 rows with a scrollbar indicator and scroll-into-view on arrow keys, and preserves the selected item and scroll position across filter updates (`BrowserWindow.cpp`, `BrowserWindow.h`).
 - **Technical Audit & Documentation**: Created `PROJECT_AUDIT.md`, `DEVELOPMENT_ROADMAP.md`, and `PERFORMANCE_BASELINE.md`.
 - **Hibernation Timer Optimization**: Adjusted hibernation timer interval from 60s to 300s (5 minutes) to reduce CPU overhead (`BrowserWindow.cpp`).
 - **User Scripts Path Fix**: Updated user scripts directory from `%LOCALAPPDATA%\SearchBrowser\scripts` to `%LOCALAPPDATA%\WinterBrowser\scripts` (`Tab.cpp`).

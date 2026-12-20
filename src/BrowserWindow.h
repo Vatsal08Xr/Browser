@@ -37,6 +37,7 @@ private:
     void OnPaint();
     void OnLButtonDown(int x, int y);
     void OnLButtonUp(int x, int y);
+    void OnLButtonDblClk(int x, int y);
     void OnMButtonDown(int x, int y);
     void OnRButtonUp(int x, int y);
     void OnMouseMove(int x, int y);
@@ -119,6 +120,8 @@ private:
     bool isResizingSidebar_ = false;
     bool cmdPaletteOpen_ = false;
     int cmdSelectedIndex_ = 0;
+    int cmdScrollOffset_ = 0;
+    std::wstring cmdQuery_;
     std::vector<std::pair<int, std::wstring>> cmdFiltered_;
 
     struct AnimState {
@@ -160,6 +163,9 @@ private:
     HWND groupRenameBox_ = nullptr;
     std::wstring renamingGroupOld_;
     std::wstring renamingProfileOld_;
+
+    HWND tabRenameBox_ = nullptr;
+    uint64_t renamingTabId_ = 0;
 
     int panStartX_ = 0;
     int panStartY_ = 0;

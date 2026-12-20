@@ -10,6 +10,7 @@ struct SavedTab {
     std::wstring url;
     std::wstring title;
     bool pinned = false;
+    bool readLater = false;
     int scrollY = 0;
     std::wstring groupName;
     COLORREF groupColor = RGB(96, 165, 250);

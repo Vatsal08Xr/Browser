@@ -44,7 +44,11 @@ inline std::wstring GetHtml() {
                     L"</div><div class='meta'>"
                     L"<div class='size'>" + d.size + L"</div>"
                     L"<div class='status'>" + d.status + L"</div>"
-                    L"</div></div>";
+                    L"</div></div>"
+                    L"<div class='actions'>"
+                    L"<button data-url=\"" + d.url + L"\" onclick=\"window.chrome.webview.postMessage('pause-download:'+this.dataset.url);\" style='padding:4px 8px;border-radius:4px;border:1px solid #6b6b6b;background:#2a2a2a;color:#ccc;font-size:11px;cursor:pointer;'>Pause</button>"
+                    L"<button data-url=\"" + d.url + L"\" onclick=\"window.chrome.webview.postMessage('cancel-download:'+this.dataset.url);\" style='padding:4px 8px;border-radius:4px;border:1px solid #6b6b6b;background:#2a2a2a;color:#ccc;font-size:11px;cursor:pointer;margin-left:4px;'>Cancel</button>"
+                    L"</div>";
         }
     }
 

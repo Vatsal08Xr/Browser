@@ -1405,9 +1405,19 @@ void BrowserWindow::UpdateCommandPalette() {
         {5, L"Open History"},
         {6, L"Open Bookmarks"},
         {7, L"Toggle Sidebar"},
+        {8, L"Toggle Reader Mode"},
+        {9, L"Toggle Mute"},
+        {10, L"Save to Read Later"},
+        {11, L"Open Read Later"},
+        {12, L"Open Downloads"},
+        {13, L"New Tab Page"},
+        {14, L"Reopen Closed Tab"},
+        {15, L"Toggle Split View"},
+        {16, L"Close Other Tabs"},
+        {17, L"Zoom In"},
+        {18, L"Zoom Out"},
+        {19, L"Reset Zoom"},
     };
-    cmdFiltered_.clear();
-    cmdSelectedIndex_ = 0;
     std::wstring q;
     if (cmdBox_) {
         int len = GetWindowTextLengthW(cmdBox_);
@@ -1417,6 +1427,18 @@ void BrowserWindow::UpdateCommandPalette() {
             std::transform(q.begin(), q.end(), q.begin(), ::towlower);
         }
     }
+    const std::wstring prevQuery = cmdQuery_;
+    const int prevSel = cmdSelectedIndex_;
+    const int prevScroll = cmdScrollOffset_;
+    int prevCmdId = -1;
+    std::wstring prevCmdLabel;
+    if (prevSel >= 0 && static_cast<size_t>(prevSel) < cmdFiltered_.size()) {
+        prevCmdId = cmdFiltered_[prevSel].first;
+        prevCmdLabel = cmdFiltered_[prevSel].second;
+    }
+    cmdFiltered_.clear();
+    cmdSelectedIndex_ = 0;
+    // cmdScrollOffset_ is preserved across filter updates; caller can reset if needed
     for (const auto& c : kAllCmds) {
         if (q.empty()) {
             cmdFiltered_.push_back(c);
@@ -1426,6 +1448,55 @@ void BrowserWindow::UpdateCommandPalette() {
             if (lbl.find(q) != std::wstring::npos) cmdFiltered_.push_back(c);
         }
     }
+    // Tabs are appended so switching between them is available from the same
+    // palette. The filter must drop tabs when it is not open.
+    if (cmdPaletteOpen_) {
+        for (size_t i = 0; i < tabs_.size(); ++i) {
+            std::wstring lbl = L"Tab: " + (tabs_[i]->Title().empty() ? tabs_[i]->Url() : tabs_[i]->Title());
+            std::wstring lblL = lbl;
+            std::transform(lblL.begin(), lblL.end(), lblL.begin(), ::towlower);
+            if (q.empty() || lblL.find(q) != std::wstring::npos) {
+                cmdFiltered_.push_back({1000 + static_cast<int>(i), lbl});
+            }
+        }
+    }
+    // Preserve selection when query didn't change and selected item is still visible.
+    // On query change, reset to top (selection 0, scroll 0).
+    if (q == prevQuery) {
+        // Check if the previously-selected command is still in the filtered list
+        bool stillThere = false;
+        int newIdx = 0;
+        for (size_t i = 0; i < cmdFiltered_.size(); ++i) {
+            if (cmdFiltered_[i].first == prevCmdId && cmdFiltered_[i].second == prevCmdLabel) {
+                stillThere = true;
+                newIdx = static_cast<int>(i);
+                break;
+            }
+        }
+        if (stillThere) {
+            cmdSelectedIndex_ = newIdx;
+            cmdScrollOffset_ = prevScroll;
+        } else {
+            cmdSelectedIndex_ = 0;
+            cmdScrollOffset_ = 0;
+        }
+    } else {
+        // Query changed, reset to top
+        cmdSelectedIndex_ = 0;
+        cmdScrollOffset_ = 0;
+    }
+    // Clamp scroll so that at least one item is in view and the list isn't
+    // scrolled past its end. If the list is shorter than the viewport, no
+    // scroll is needed.
+    const int listSize = static_cast<int>(cmdFiltered_.size());
+    if (listSize <= 0) {
+        cmdScrollOffset_ = 0;
+    } else {
+        const int maxScroll = std::max(0, listSize - 1);
+        if (cmdScrollOffset_ < 0) cmdScrollOffset_ = 0;
+        else if (cmdScrollOffset_ > maxScroll) cmdScrollOffset_ = maxScroll;
+    }
+    cmdQuery_ = q;
 }
 
 void BrowserWindow::ExecuteCommand(int id) {
@@ -1453,6 +1524,67 @@ void BrowserWindow::ExecuteCommand(int id) {
         CreateTab(L"search://bookmarks", true);
     } else if (id == 7) {
         ToggleSidebar();
+    } else if (id == 8) {
+        if (!tabs_.empty()) tabs_[activeTabIndex_]->ToggleReaderMode();
+    } else if (id == 9) {
+        if (!tabs_.empty()) tabs_[activeTabIndex_]->ToggleMute();
+    } else if (id == 10) {
+        if (!tabs_.empty()) {
+            const auto& url = tabs_[activeTabIndex_]->Url();
+            if (Storage::IsReadLater(url)) {
+                Storage::RemoveReadLater(url);
+                toastText_ = L"Removed from Read Later";
+            } else {
+                Storage::AddReadLater(url, tabs_[activeTabIndex_]->Title());
+                toastText_ = L"Saved to Read Later";
+            }
+            SetTimer(hwnd_, kToastTimerId, 2000, nullptr);
+            InvalidateRect(hwnd_, nullptr, FALSE);
+        }
+    } else if (id == 11) {
+        CreateTab(L"search://read-later", true);
+    } else if (id == 12) {
+        CreateTab(L"search://downloads", true);
+    } else if (id == 13) {
+        CreateTab(L"about:blank", true);
+        FocusOmnibox();
+    } else if (id == 14) {
+        if (!closedTabs_.empty()) {
+            std::wstring url = std::move(closedTabs_.back());
+            closedTabs_.pop_back();
+            Session::SaveClosedTabs(closedTabs_);
+            CreateTab(url, true);
+        }
+    } else if (id == 15) {
+        if (splitViewActive_) {
+            CloseSplitView();
+        } else {
+            OpenSplitView(activeTabIndex_);
+        }
+    } else if (id == 16) {
+        if (tabs_.size() > 1) {
+            // Close every tab except the active one. Identify the kept tab
+            // by pointer so the index bookkeeping can't drift as the vector
+            // shrinks, then re-activate it by index at the end.
+            Tab* kept = tabs_[activeTabIndex_].get();
+            for (size_t i = tabs_.size(); i > 0; --i) {
+                if (tabs_[i - 1].get() == kept) continue;
+                CloseTab(i - 1);
+            }
+            for (size_t i = 0; i < tabs_.size(); ++i) {
+                if (tabs_[i].get() == kept) {
+                    activeTabIndex_ = i;
+                    break;
+                }
+            }
+            if (!tabs_.empty()) SwitchToTab(activeTabIndex_);
+        }
+    } else if (id == 17) {
+        if (!tabs_.empty()) tabs_[activeTabIndex_]->ZoomIn();
+    } else if (id == 18) {
+        if (!tabs_.empty()) tabs_[activeTabIndex_]->ZoomOut();
+    } else if (id == 19) {
+        if (!tabs_.empty()) tabs_[activeTabIndex_]->ResetZoom();
     }
     InvalidateRect(hwnd_, nullptr, FALSE);
 }
@@ -1860,10 +1992,15 @@ void BrowserWindow::OnPaint() {
                 }
             }
 
-            // Command Palette overlay (Ctrl+Shift+P)
+            // Command Palette overlay (Ctrl+K)
             if (cmdPaletteOpen_ && textFormat_) {
+                const float rowH = 28.0f;
+                const int maxRows = 12;
+                const int visibleRows = static_cast<int>(cmdFiltered_.size());
+                const int startRow = static_cast<int>(cmdScrollOffset_);
+                const int rowsToDraw = std::min(maxRows, visibleRows - startRow);
                 float cpTop = static_cast<float>(GetTabListTop());
-                float cpH = static_cast<float>(40 + cmdFiltered_.size() * 28);
+                float cpH = static_cast<float>(40 + rowsToDraw * rowH);
                 D2D1_ROUNDED_RECT cpBg = D2D1::RoundedRect(
                     D2D1::RectF(static_cast<float>(kSidebarPadding), cpTop, static_cast<float>(sidebarWidth_ - kSidebarPadding), cpTop + cpH),
                     8.0f, 8.0f
@@ -1872,14 +2009,20 @@ void BrowserWindow::OnPaint() {
                 renderTarget_->FillRoundedRectangle(cpBg, brush.Get());
                 brush->SetColor(ToD2DColor(theme.accent));
                 renderTarget_->DrawRoundedRectangle(cpBg, brush.Get(), 1.0f);
-                for (size_t i = 0; i < cmdFiltered_.size(); ++i) {
-                    D2D1_RECT_F r = D2D1::RectF(cpBg.rect.left + 6, cpTop + 36 + i * 28.0f, cpBg.rect.right - 6, cpTop + 36 + (i + 1) * 28.0f);
-                    if (static_cast<int>(i) == cmdSelectedIndex_) {
+                for (int i = 0; i < rowsToDraw; ++i) {
+                    const size_t idx = startRow + static_cast<size_t>(i);
+                    D2D1_RECT_F r = D2D1::RectF(cpBg.rect.left + 6, cpTop + 36 + i * rowH, cpBg.rect.right - 6, cpTop + 36 + (i + 1) * rowH);
+                    if (static_cast<int>(idx) == cmdSelectedIndex_) {
                         brush->SetColor(ToD2DColor(theme.hoverTabBg));
                         renderTarget_->FillRoundedRectangle(D2D1::RoundedRect(r, 4.0f, 4.0f), brush.Get());
                     }
                     brush->SetColor(ToD2DColor(theme.textPrimary));
-                    renderTarget_->DrawText(cmdFiltered_[i].second.c_str(), static_cast<UINT32>(cmdFiltered_[i].second.size()), textFormat_.Get(), D2D1::RectF(r.left + 8, r.top, r.right - 8, r.bottom), brush.Get());
+                    renderTarget_->DrawText(cmdFiltered_[idx].second.c_str(), static_cast<UINT32>(cmdFiltered_[idx].second.size()), textFormat_.Get(), D2D1::RectF(r.left + 8, r.top, r.right - 8, r.bottom), brush.Get());
+                }
+                if (visibleRows > maxRows) {
+                    brush->SetColor(ToD2DColor(theme.textSecondary));
+                    D2D1_RECT_F scrollBar = D2D1::RectF(cpBg.rect.right - 4, cpTop + 36, cpBg.rect.right - 2, cpTop + 36 + rowsToDraw * rowH);
+                    renderTarget_->FillRectangle(scrollBar, brush.Get());
                 }
             }
 
@@ -2456,13 +2599,17 @@ bool BrowserWindow::HandleShortcut(UINT vk, bool ctrl, bool alt) {
             return true;
         }
         if (vk == VK_DOWN && !cmdFiltered_.empty()) {
-            cmdSelectedIndex_ = (cmdSelectedIndex_ + 1) % static_cast<int>(cmdFiltered_.size());
+            cmdSelectedIndex_ = std::min(cmdSelectedIndex_ + 1, static_cast<int>(cmdFiltered_.size()) - 1);
+            UpdateCommandPalette();
+            const int maxRows = 12;
+            if (cmdSelectedIndex_ >= cmdScrollOffset_ + maxRows) cmdScrollOffset_ = cmdSelectedIndex_ - maxRows + 1;
             InvalidateRect(hwnd_, nullptr, FALSE);
             return true;
         }
         if (vk == VK_UP && !cmdFiltered_.empty()) {
-            int n = static_cast<int>(cmdFiltered_.size());
-            cmdSelectedIndex_ = (cmdSelectedIndex_ <= 0) ? (n - 1) : (cmdSelectedIndex_ - 1);
+            cmdSelectedIndex_ = std::max(cmdSelectedIndex_ - 1, 0);
+            UpdateCommandPalette();
+            if (cmdSelectedIndex_ < cmdScrollOffset_) cmdScrollOffset_ = cmdSelectedIndex_;
             InvalidateRect(hwnd_, nullptr, FALSE);
             return true;
         }
@@ -2485,14 +2632,11 @@ bool BrowserWindow::HandleShortcut(UINT vk, bool ctrl, bool alt) {
     bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
     if (ctrl && !alt && vk == 'K') {
         cmdPaletteOpen_ = true;
-        cmdFiltered_.clear();
-        for (size_t i = 0; i < tabs_.size(); ++i) {
-            std::wstring lbl = L"Tab: " + (tabs_[i]->Title().empty() ? tabs_[i]->Url() : tabs_[i]->Title());
-            cmdFiltered_.push_back({1000 + static_cast<int>(i), lbl});
-        }
-        cmdSelectedIndex_ = 0;
-        ShowWindow(cmdBox_, SW_SHOW);
         SetWindowTextW(cmdBox_, L"");
+        UpdateCommandPalette();
+        cmdSelectedIndex_ = 0;
+        cmdScrollOffset_ = 0;
+        ShowWindow(cmdBox_, SW_SHOW);
         SetFocus(cmdBox_);
         InvalidateRect(hwnd_, nullptr, FALSE);
         return true;

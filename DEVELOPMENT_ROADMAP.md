@@ -42,7 +42,7 @@
 | 13 | **Add "read later" / pin** | ✅ | Implemented: `readLater` flag in `SavedTab`, `search://read-later` page, `Ctrl+Shift+S` shortcut, context menu, `read-later.json` storage with schema versioning (`Session.cpp`, `Storage.cpp`, `Tab.cpp`, `ReadLaterPage.h`, `BrowserWindow.cpp`). |
 | 14 | **Dark mode transition animation** | ⏳ | Smooth transition CSS variable animation on internal pages. |
 | 15 | **Startup boost / lazy about:blank** | ⏳ | Reduce initial memory by delaying navigation until tab focus. |
-| 16 | **Command palette full search** | 🏗️ | `ExecuteCommand` exists; needs full searchable list of actions (Ctrl+Shift+P). |
+| 16 | **Command palette full search** | ✅ | Full searchable list of 19 actions plus all tabs (`Ctrl+K`): `ExecuteCommand` handlers for every ID, scrollable 12-row viewport with scroll-into-view on arrows, selection/scroll preserved across filters (`BrowserWindow.cpp`). |
 
 ## Milestone Timeline
 
